@@ -62,6 +62,11 @@ server {
     }
     location = /private-api { return 404; }
     location /assets/ { try_files $uri =404; }
+    location = /app.webmanifest {
+        types { application/manifest+json webmanifest; }
+        try_files $uri =404;
+    }
+    location /app-icons/ { try_files $uri =404; }
     location /private-api/ {
         proxy_pass http://private-api:8000/;
         proxy_http_version 1.1;

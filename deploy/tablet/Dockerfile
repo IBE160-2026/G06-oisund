@@ -4,6 +4,7 @@ COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/tsconfig.json ./tsconfig.json
 COPY frontend/src/ ./src/
+COPY frontend/public/ ./public/
 COPY deploy/tablet/index.html ./index.html
 ENV VITE_PRIVATE_API_BASE=/private-api
 RUN npm run build

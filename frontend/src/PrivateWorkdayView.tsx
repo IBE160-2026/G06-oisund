@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Plan } from './PrivateConfirmation';
 import { PrivateDriving } from './PrivateDriving';
+import { useDrivingFullscreen } from './useDrivingFullscreen';
 import { PrivateBus } from './PrivateBus';
 import { PrivateShiftStart } from './PrivateShiftStart';
 import { PrivateDayOverview } from './PrivateDayOverview';
@@ -36,6 +37,7 @@ export function PrivateWorkdayView(props: Props) {
   const [progressLocked, setProgressLocked] = useState(false);
   const [startReview, setStartReview] = useState(false);
   const [driving, setDriving] = useState(false);
+  const fullscreen = useDrivingFullscreen();
   const [correction, setCorrection] = useState<SavedStopAnchor>();
 
   const lockProgress = useCallback((value: boolean) => { setProgressLocked(value); props.guardOutcome(value); }, [props.guardOutcome]);
@@ -51,8 +53,29 @@ export function PrivateWorkdayView(props: Props) {
   const lifecycle = progress.snapshot?.lifecycle;
   const visible = props.planAvailable && !!progress.snapshot;
   const driveMounted = driving && visible && !props.hidden && !props.suspended && lifecycle?.state === 'active';
-  const openDriving = () => setDriving(true);
-  useEffect(() => { if (progress.terminal) setDriving(false); }, [progress.terminal]);
+  const closeDriving = useCallback(() => {
+    fullscreen.leave();
+    setDriving(false);
+    window.setTimeout(() => dayTitle.current?.focus(), 0);
+  }, [fullscreen.leave]);
+  function openDriving() {
+    // Give Android Back an in-app target without putting plan data in the URL.
+    if (!history.state?.bussassistentDriving) history.pushState({ ...history.state, bussassistentDriving: true }, '');
+    setDriving(true);
+  }
+  function backToDay() {
+    if (history.state?.bussassistentDriving) history.back();
+    else closeDriving();
+  }
+  useEffect(() => {
+    if (!driving) return;
+    window.addEventListener('popstate', closeDriving);
+    return () => window.removeEventListener('popstate', closeDriving);
+  }, [driving, closeDriving]);
+  useEffect(() => {
+    if (progress.terminal) setDriving(false);
+    if (progress.terminal || props.hidden || props.suspended || !visible) fullscreen.leave();
+  }, [progress.terminal, props.hidden, props.suspended, visible, fullscreen.leave]);
   const notices = props.notices;
   const special = readerOpen || automaticOpen || progress.screen !== 'day' || startReview || notices.screen !== 'day';
   const startChanged = useCallback(() => { void progress.load(); }, [plan.id]);
@@ -70,7 +93,7 @@ export function PrivateWorkdayView(props: Props) {
   return <section hidden={props.hidden} aria-label="Bekreftet plan">
     {driveMounted && lifecycle && <PrivateDriving visible={driving} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
       expired={props.expired} anchorContinuity={anchorContinuity} correction={correction}
-      back={() => { setDriving(false); window.setTimeout(() => dayTitle.current?.focus(), 0); }} />}
+      back={backToDay} />}
     <PrivateNoticeReader id={plan.id} expiresAt={plan.expires_at} open={readerOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} expired={props.expired} shorten={props.shorten} back={() => { setReaderOpen(false); notices.navigate('day'); progress.setScreen('day'); window.setTimeout(() => readerEntry.current?.focus(), 0); }} maintenance={() => { setReaderOpen(false); if (notices.screen === 'day') notices.open(); else window.setTimeout(() => notices.title.current?.focus(), 0); }} />
     <PrivateAutomaticNotices plan={plan} open={automaticOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} mutation={props.mutation} expired={props.expired} shorten={props.shorten} back={() => { setAutomaticOpen(false); if (notices.screen === 'day') window.setTimeout(() => automaticEntry.current?.focus(), 0); }} />
     <div hidden={readerOpen || automaticOpen || startReview || notices.screen !== 'day'}><ProgressScreens progress={progress} content={plan.draft} classifications={plan.classifications} suspended={props.suspended} showPreparation={props.showPreparation} showDay={() => { progress.setScreen('day'); }} leaveLocked={props.busy || props.busLocked || progressLocked} factsAvailable={visible} compact={progress.screen === 'day'} /></div>
@@ -79,12 +102,12 @@ export function PrivateWorkdayView(props: Props) {
         {visible ? <p>Bekreftet plan · {plan.draft.service_date} · versjon {plan.source_revision}</p> : <p>Kontrollerer plantilgang …</p>}
         </div><PrivateWeather request={request} open={!special && !props.hidden && !props.suspended}/></header>
     </div>
-    <div hidden={readerOpen || automaticOpen || notices.screen !== 'day' || progress.screen !== 'day' || progress.terminal && !props.busLocked}><PrivateShiftStart id={plan.id} expiresAt={plan.expires_at} blocked={props.busy || props.busLocked || progressLocked || progress.busy} reviewing={startReview} review={setStartReview} startEntry={startEntry} plannedStart={plan.draft.activities[0].start!} request={request} mutation={mutation} readOnly={progress.terminal} suspended={props.suspended} expired={props.expired} lock={props.guardStart} availability={props.startAvailability} factsAvailable={visible} changed={startChanged} started={openDriving} shorten={props.shorten} /></div>
+    <div hidden={readerOpen || automaticOpen || notices.screen !== 'day' || progress.screen !== 'day' || progress.terminal && !props.busLocked}><PrivateShiftStart id={plan.id} expiresAt={plan.expires_at} blocked={props.busy || props.busLocked || progressLocked || progress.busy} reviewing={startReview} review={setStartReview} startEntry={startEntry} plannedStart={plan.draft.activities[0].start!} request={request} mutation={mutation} readOnly={progress.terminal} suspended={props.suspended} expired={props.expired} lock={props.guardStart} availability={props.startAvailability} factsAvailable={visible} changed={startChanged} started={openDriving} enterFullscreen={fullscreen.enter} leaveFullscreen={fullscreen.leave} shorten={props.shorten} /></div>
     <div hidden={special}>
       <div>
         {lifecycle?.state === 'active' && <div className="controls" aria-label="Aktivt skift">
           <button disabled={props.suspended || props.busLocked || progressLocked}
-            onClick={openDriving}>Gjenoppta kjøring</button>
+            onClick={() => { fullscreen.enter(); openDriving(); }}>Gjenoppta kjøring</button>
           <button disabled={!visible || progress.snapshot?.lifecycle.state !== 'active' || props.busLocked || progressLocked || progress.busy || props.suspended} onClick={e => void progress.beginClose('ended', e.currentTarget)}>Avslutt skift</button>
           <button disabled={!visible || progress.snapshot?.lifecycle.state !== 'active' || props.busLocked || progressLocked || progress.busy || props.suspended} onClick={e => void progress.beginClose('aborted', e.currentTarget)}>Avbryt skift</button>
         </div>}
