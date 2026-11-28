@@ -167,6 +167,7 @@ def driving_notices(identifier: UUID, request: Request):
         row = current(conn, owner)
         if not row or row['id'] != identifier:
             draft_storage.deny()
-        route = row['reference']
+        # This test run did not take the dated departure chosen as its template.
+        route = {**row['reference'], 'journey_id': None}
         result = project_notices(conn, owner, {'type': 'trip', 'line': row['line_code']}, route)
         return {'workday_id': identifier, 'activity_id': identifier, **result}

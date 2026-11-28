@@ -1280,6 +1280,9 @@ def main():
     if action == 'import-routes' and len(sys.argv) == 4:
         import_routes(release(), sys.argv[2], sys.argv[3])
         return
+    if action == 'check-field-import' and len(sys.argv) == 2:
+        compose(release(), 'exec', '-T', 'private-api', 'python', '-m', 'app.field_import_check', timeout=45)
+        return
     if action == 'import-road-area' and len(sys.argv) == 2:
         import_road_area(release())
         return

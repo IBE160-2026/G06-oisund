@@ -101,41 +101,41 @@ def driving_notices(identifier: UUID, activity_id: UUID, request: Request):
 
 
 def project_notices(conn, owner, activity, route):
-        now = notices.clock(conn)
-        feed = notices.health(conn, now)
-        variants = None
+    now = notices.clock(conn)
+    feed = notices.health(conn, now)
+    variants = None
 
-        def dated_variants():
-            nonlocal variants
-            if variants is None:
-                variants = route_catalogue.lookup(conn, date.fromisoformat(route['service_date']), now,
-                                                   route_catalogue.code_for(route['line_id']))['journeys'].values() if route else ()
-            return variants
+    def dated_variants():
+        nonlocal variants
+        if variants is None:
+            variants = route_catalogue.lookup(conn, date.fromisoformat(route['service_date']), now,
+                                               route_catalogue.code_for(route['line_id']))['journeys'].values() if route else ()
+        return variants
 
-        rows = conn.execute(
-            """SELECT id,title,summary,source_note,line_scope,line_tags,geography,valid_until FROM workday_notices
-            WHERE owner=%s AND status='registered' AND valid_until>%s AND expires_at>%s
-            AND (valid_from IS NULL OR valid_from<=%s) ORDER BY valid_until,id""", (owner, now, now, now),
-        ).fetchall()
-        result = []
-        for row in rows:
-            geo = row['geography']
-            scoped = manual_scope(row, activity, route, dated_variants() if geo and geo['kind'] == 'section' else ())
-            if scoped:
-                result.append({**scoped, 'id': str(row['id']), 'title': row['title'], 'valid_until': row['valid_until'],
-                               'source': 'manual', 'urgent': False})
-        for key, state in notices.operational_sources(conn, feed, now, route):
-            if state != 'active':
-                continue
-            source = notices.public_item(conn, key, feed, now)
-            content = source['content']
-            end = active_end(content, now)
-            if not end or source['conflict_count']:
-                continue
-            fields = has_section(content['affects'])
-            scoped = narrowest(list(automatic_scope(content, route, dated_variants() if fields else ())))
-            if scoped:
-                result.append({**scoped, 'id': key, 'title': title_of(content), 'valid_until': end,
-                               'source': 'entur', 'urgent': content.get('severity') in {'severe', 'verySevere'}})
-        return {'server_now': now, 'notices': sorted(result, key=lambda item: (not item['urgent'], item['valid_until'], item['id']))[:1000],
-                'feed': feed['status'], 'old': feed['old']}
+    rows = conn.execute(
+        """SELECT id,title,summary,source_note,line_scope,line_tags,geography,valid_until FROM workday_notices
+        WHERE owner=%s AND status='registered' AND valid_until>%s AND expires_at>%s
+        AND (valid_from IS NULL OR valid_from<=%s) ORDER BY valid_until,id""", (owner, now, now, now),
+    ).fetchall()
+    result = []
+    for row in rows:
+        geo = row['geography']
+        scoped = manual_scope(row, activity, route, dated_variants() if geo and geo['kind'] == 'section' else ())
+        if scoped:
+            result.append({**scoped, 'id': str(row['id']), 'title': row['title'], 'valid_until': row['valid_until'],
+                           'source': 'manual', 'urgent': False})
+    for key, state in notices.operational_sources(conn, feed, now, route):
+        if state != 'active':
+            continue
+        source = notices.public_item(conn, key, feed, now)
+        content = source['content']
+        end = active_end(content, now)
+        if not end or source['conflict_count']:
+            continue
+        fields = has_section(content['affects'])
+        scoped = narrowest(list(automatic_scope(content, route, dated_variants() if fields else ())))
+        if scoped:
+            result.append({**scoped, 'id': key, 'title': title_of(content), 'valid_until': end,
+                           'source': 'entur', 'urgent': content.get('severity') in {'severe', 'verySevere'}})
+    return {'server_now': now, 'notices': sorted(result, key=lambda item: (not item['urgent'], item['valid_until'], item['id']))[:1000],
+            'feed': feed['status'], 'old': feed['old']}

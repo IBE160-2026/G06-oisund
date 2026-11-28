@@ -101,7 +101,7 @@ function NoticeStrip({items}: {items: Notice[]}) {
 function stopRows({calls, position, phase}: DrivingStopState) {
   const index = calls.findIndex(call => call.position === position);
   if (index < 0) return [{role:'Deretter', call:calls[1]}, {role:'Første stopp', call:calls[0], focus:true}];
-  if (phase === 'moving' && !calls[index+1]) return [{role:'Siste stopp', call:calls[index], focus:true}];
+  if (!calls[index + 1]) return [{role:'Siste stopp', call:calls[index], focus:true}];
   if (phase === 'moving') return [{role:'Deretter', call:calls[index+2]}, {role:'Neste stopp', call:calls[index+1], focus:true},
     {role:'Passert', call:calls[index]}];
   return [{role:'Deretter', call:calls[index+2]}, {role:'Neste stopp', call:calls[index+1]},
@@ -245,7 +245,7 @@ export function PrivateDriving(props: Props) {
         || Date.parse(live.expires_at) <= privateNow()) throw Error();
   };
   return createPortal(<main className="driving-view" aria-label="Kjørevisning" hidden={!visible} data-workday-id={plan.id}
-      data-period={passenger ? undefined : period.title} data-terminus={atTerminus || undefined} data-activity-id={activeId} data-journey-id={reference?.journey_id} data-started-at={lifecycle.started_at ?? undefined}>
+      data-period={passenger ? undefined : period.title} data-activity-id={activeId} data-journey-id={reference?.journey_id} data-started-at={lifecycle.started_at ?? undefined}>
     <PositionAssistance authorized expiresAt={plan.expires_at} verifyAccess={verify} showSpeed={false}>
       <div className="driving-topline"><span>Kjøring</span><time dateTime={new Date(now).toISOString()}>{drivingClock.format(now)}</time></div>
       <div className="driving-orientation">
@@ -261,13 +261,13 @@ export function PrivateDriving(props: Props) {
       </div>
       {selectionError && <p role="status">Turstatus kunne ikke hentes. <button type="button" onClick={() => setRetrySelection(value => value + 1)}>Hent turstatus på nytt</button></p>}
       {selection === undefined ? <p>Henter lagret turstatus …</p>
-        : passenger && activity ? <>
+        : passenger && activity ? <div className={atTerminus ? 'driving-trip-body driving-terminus' : 'driving-trip-body'}>
           <DrivingTrip key={activity.id} {...props} activity={activity} notices={entries} changed={changed}/>
-          {atTerminus && <div className="driving-departure" aria-label="Turbytte">
-            <span className="driving-role">Siste stopp nådd{next && ' · neste avgang'}</span>
+          {atTerminus && next && <div className="driving-departure" aria-label="Turbytte">
+            <span className="driving-role">Neste avgang</span>
             {departure}
           </div>}
-        </> : <div className="driving-period">
+        </div> : <div className="driving-period">
             <DrivingPeriodRows plan={plan} period={period} now={now}/>
             <div className="driving-departure">
               <span className="driving-role">{period.final ? 'Planlagt skiftslutt' : period.title === 'Før første tur' ? 'Første avgang' : 'Neste avgang'}</span>
@@ -275,7 +275,7 @@ export function PrivateDriving(props: Props) {
               <NoticeStrip items={entries.filter(item => !item.positions.length)}/>
             </div>
           </div>}
-      <footer className="driving-footer"><div>{region && <strong>{region}</strong>}{offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
+      <footer className="driving-footer"><div>{atTerminus && <strong>Siste stopp nådd</strong>}{region && (atTerminus ? <span>{region}</span> : <strong>{region}</strong>)}{offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
         {finishError && <span role="status">Avslutningen er uavklart. Hent turstatus eller prøv igjen.</span>}
         <div className="driving-footer-actions">
           {passenger && <button type="button" disabled={finishPending} onClick={() => void finishTrip()}>Avslutt tur</button>}
