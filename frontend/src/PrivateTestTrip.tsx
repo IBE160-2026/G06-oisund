@@ -96,7 +96,7 @@ function TestDrivingBody({trip, request, mutation, close, remembered, road}: {
     </div>
     <Stops state={view} notices={entries}/>
     <footer className="driving-footer"><div>
-      <strong>{ended ? 'Siste stopp nådd' : positionStatus(view)}</strong>
+      <strong>{ended ? view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd' : positionStatus(view)}</strong>
       {ended && <span>{positionStatus(view)}</span>}
       {saveError && <span>Holdeplassprogresjonen er foreløpig bare registrert på skjermen.</span>}
       {offline && <span>Trafikkavvik kan være utdaterte</span>}

@@ -275,7 +275,7 @@ export function PrivateDriving(props: Props) {
               <NoticeStrip items={entries.filter(item => !item.positions.length)}/>
             </div>
           </div>}
-      <footer className="driving-footer"><div>{atTerminus && <strong>Siste stopp nådd</strong>}{region && (atTerminus ? <span>{region}</span> : <strong>{region}</strong>)}{offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
+      <footer className="driving-footer"><div>{atTerminus && <strong>{view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd'}</strong>}{region && (atTerminus ? <span>{region}</span> : <strong>{region}</strong>)}{offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
         {finishError && <span role="status">Avslutningen er uavklart. Hent turstatus eller prøv igjen.</span>}
         <div className="driving-footer-actions">
           {passenger && <button type="button" disabled={finishPending} onClick={() => void finishTrip()}>Avslutt tur</button>}

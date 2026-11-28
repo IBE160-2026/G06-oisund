@@ -72,8 +72,11 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
         if (!located?.coordinates) return;
         if (estimate) saving.current(estimate, located);
         const delta = distanceMetres(located.coordinates, fix);
-        const phase = currentState.stale || ['reanchor', 'ambiguous'].includes(currentState.reason) ? 'remembered'
-          : delta + fix.accuracyM <= 45 ? 'here' : delta - fix.accuracyM >= 55 ? 'moving' : null;
+        const unreliable = currentState.stale || ['reanchor', 'ambiguous'].includes(currentState.reason);
+        const near = delta + fix.accuracyM <= 45;
+        const outside = delta - fix.accuracyM >= 55;
+        const phase = unreliable ? 'remembered' : near ? 'here'
+          : outside ? ['range-end', 'protecting'].includes(currentState.reason) ? 'remembered' : 'moving' : null;
         setView(previous => ({calls, position: located.position,
           phase: phase ?? (previous.position === located.position ? previous.phase : 'here')}));
       },
