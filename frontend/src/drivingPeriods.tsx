@@ -10,11 +10,13 @@ const stamp = (value: unknown) => typeof value === 'string' ? Date.parse(value) 
 const usableText = (value: unknown) => typeof value === 'string' && value.trim() ? value : null;
 const kindOf = (plan:Plan, activity: Activity) => plan.classifications[activity.id] ?? activity.type ?? '';
 
-export function passengerPeriod(plan: Plan, now: number) {
+export function passengerPeriod(plan: Plan, now: number, afterTrip?: string) {
   const rows = plan.draft.activities;
   const trips = rows.flatMap((activity,index) => kindOf(plan,activity) === 'trip' ? [index] : []);
-  const next = trips.find(index => stamp(rows[index].start) > now);
-  const previous = [...trips].reverse().find(index => stamp(rows[index].start) <= now);
+  const selected = trips.find(index => rows[index].id === afterTrip);
+  const next = selected === undefined ? trips.find(index => stamp(rows[index].end) > now)
+    : trips.find(index => index > selected);
+  const previous = selected ?? [...trips].reverse().find(index => stamp(rows[index].end) <= now);
   const start = previous === undefined ? 0 : previous + 1;
   const end = next ?? rows.length;
   const title = previous === undefined && next !== undefined ? 'Før første tur'

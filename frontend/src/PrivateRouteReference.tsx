@@ -25,25 +25,26 @@ type Comparison = 'same_version' | 'same_facts' | 'changed' | 'missing' | 'stale
 export type Reference = Journey & {
   activity_id: string; decision_revision: number; start_position: number; end_position: number;
   provenance: Provenance; status: 'compatible' | 'incompatible' | 'unverified'; field_decisions: FieldChoices;
-  selected_at: string; comparison?: Comparison; selection_mode?: 'explicit' | 'automatic';
+  selected_at: string; source_state?: SourceState; comparison?: Comparison; selection_mode?: 'explicit' | 'automatic';
 };
 const importOutcomes = {
   'missing-facts': 'Linje, turnummer, tid eller endestopp mangler. Fyll inn opplysningene eller velg avgang.',
-  'catalogue-missing': 'Datert Entur-katalog mangler eller er for gammel. Kontroller eller fyll inn retning.',
+  'catalogue-missing': 'Datert rutekatalog mangler for linjen og driftsdatoen. Kontroller driftsdatoen eller fyll inn kjent retning.',
   'conflicting-facts': 'Turnummeret finnes, men tiden, stoppene eller retningen stemmer ikke. Kontroller før du velger.',
   'trip-not-found': 'Turnummeret finnes ikke i den daterte katalogen. Kontroller turnummeret eller velg avgang.',
   ambiguous: 'Flere Entur-avganger eller delstrekninger passer. Velg den riktige avgangen.',
 } as const;
 export type ImportRouteMatch = { activity_id: string } & (
   { outcome: keyof typeof importOutcomes } |
-  { outcome: 'matched'; direction: string; destination: string; journey_id: string; start_position: number; end_position: number }
+  { outcome: 'matched'; direction: string; destination: string; journey_id: string; start_position: number; end_position: number; source_state?: SourceState; provider?: string }
 );
 export type DraftRoutes = { draft_id: string; draft_revision: number; route_revision: number; references: Reference[]; outdated: Reference[]; import_matches?: ImportRouteMatch[] };
 
 export function routeMatchDescription(match: ImportRouteMatch, directionOverride?: string | null) {
   if (match.outcome !== 'matched') return importOutcomes[match.outcome];
   return [activityFactMissing(directionOverride) ? match.direction : directionOverride, match.destination,
-    `stopp ${match.start_position}–${match.end_position}`].filter(Boolean).join(' · ');
+    `stopp ${match.start_position}–${match.end_position}`,
+    match.source_state === 'stale' ? 'Kilde sist observert for over 24 timer siden' : null].filter(Boolean).join(' · ');
 }
 
 export function validImportMatches(value: unknown, content: Saved['draft']): value is ImportRouteMatch[] {
@@ -57,13 +58,17 @@ export function validImportMatches(value: unknown, content: Saved['draft']): val
         && Number.isSafeInteger(match.end_position) && match.end_position > match.start_position && match.end_position <= 120));
 }
 
-export function ImportRouteMatches({ content, matches }: { content: Saved['draft']; matches?: ImportRouteMatch[] }) {
+export function ImportRouteMatches({ content, matches, editActivity }: {
+  content: Saved['draft']; matches?: ImportRouteMatch[]; editActivity?: (id: string) => void;
+}) {
   if (!matches?.length) return null;
   return <ul aria-label="Entur-treff for passasjerturer">{matches.map(match => {
     const index = content.activities.findIndex(row => row.id === match.activity_id);
     if (index < 0) return null;
     const activity = content.activities[index];
-    return <li key={match.activity_id}>Aktivitet {index + 1} · linje {activity.line ?? 'ukjent'} · tur {activity.trip ?? 'ukjent'} · {routeMatchDescription(match, activity.direction)}</li>;
+    return <li key={match.activity_id}>Aktivitet {index + 1} · linje {activity.line ?? 'ukjent'} · tur {activity.trip ?? 'ukjent'} · {routeMatchDescription(match, activity.direction)}
+      {match.outcome !== 'matched' && editActivity && <> <button type="button" onClick={() => editActivity(activity.id)}>Se aktivitet {index + 1}</button></>}
+    </li>;
   })}</ul>;
 }
 
@@ -85,7 +90,8 @@ export function savedImportMatches(content: Saved['draft'], routes: DraftRoutes)
     if (!activity?.direction || ref.status === 'incompatible') continue;
     const destination = referenceDestination(ref) ?? '';
     matches.push({ activity_id: ref.activity_id, outcome: 'matched', direction: activity.direction, destination,
-      journey_id: ref.journey_id, start_position: ref.start_position, end_position: ref.end_position });
+      journey_id: ref.journey_id, start_position: ref.start_position, end_position: ref.end_position,
+      source_state: ref.comparison === 'stale' ? 'stale' : ref.source_state, provider: ref.provenance.provider });
   }
   return matches;
 }
@@ -112,7 +118,7 @@ const validTime = (value: any): value is Time | null => value === null || value 
   && Number.isInteger(value.day_offset) && (value.calendar_time === null || typeof value.calendar_time === 'string')
   && (value.utc === null || typeof value.utc === 'string' && Number.isFinite(Date.parse(value.utc)));
 const validJourney = (value: any): value is Journey => value && typeof value.journey_id === 'string'
-  && /^TRO:Line:1_[0-9]{2}$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
+  && /^TRO:Line:1_(?:[0-9]{2}|413)$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
   && typeof value.headsign === 'string' && typeof value.service_date === 'string'
   && Array.isArray(value.calls) && value.calls.length >= 2 && value.calls.length <= 120
   && value.calls.every((call: any, i: number) => call?.position === i + 1 && typeof call.name === 'string'

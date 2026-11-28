@@ -46,7 +46,7 @@ class FieldDecisions(StrictModel):
 
 
 class SelectedRoute(StrictModel):
-    line_code: str | None = Field(default=None, pattern=r'^(?:X?[0-9]{2}|26B)$')
+    line_code: str | None = Field(default=None, pattern=r'^(?:X?[0-9]{2}|26B|413)$')
     journey_id: JourneyID
     source_sha256: Digest
     start_position: Position
@@ -208,7 +208,7 @@ def selection_status(journey, selection, activity, day):
             or (activity.end and to_time and datetime.fromisoformat(activity.end) != to_time)
             or not first['boarding'] or not last['alighting']):
         return 'incompatible'
-    if (day['coverage'] == 'complete' and day['source_state'] == 'available' and comparable(activity, route_catalogue.code_for(journey['line_id']))
+    if (day['coverage'] == 'complete' and comparable(activity, route_catalogue.code_for(journey['line_id']))
             and [selection.start_position, selection.end_position] in exact_ranges(journey, activity)):
         return 'compatible'
     return 'unverified'

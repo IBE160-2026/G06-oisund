@@ -24,6 +24,7 @@ from .workday_outcome_domain import SaveOutcome, OutcomeRecord, OutcomeReceipt, 
 from . import workday_outcome_storage
 from . import workday_notice_storage
 from . import automatic_notice_api, automatic_notice_ingestion
+from . import test_trip_api
 from . import position_anchor_api, road_area_api, road_reference_api, route_reference_api, route_source, weather
 from .workday_notice_domain import SaveNotice, NoticeCommand, NoticeRecord, NoticeList, NoticeReceipt, AccountNoticeCommand, SaveAccountNotice, AccountNoticeList
 from .notice_reader_domain import NoticeReader
@@ -93,6 +94,7 @@ from . import driving_notice_api
 app.include_router(automatic_notice_api.router)
 app.include_router(driving_notice_api.router)
 app.include_router(route_reference_api.router)
+app.include_router(test_trip_api.router)
 app.include_router(position_anchor_api.router)
 app.include_router(road_reference_api.router)
 app.include_router(road_area_api.router)

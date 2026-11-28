@@ -11,7 +11,7 @@ from .private_storage import database
 
 router = APIRouter()
 Revision = Annotated[int, Query(ge=1)]
-LineCode = Annotated[str, Query(pattern=r'^(?:X?[0-9]{2}|26B)$')]
+LineCode = Annotated[str, Query(pattern=r'^(?:X?[0-9]{2}|26B|413)$')]
 JourneyId = Annotated[str, Query(pattern=r'^TRO:ServiceJourney:[A-Za-z0-9_./-]{1,200}$')]
 SourceDigest = Annotated[str, Query(pattern=r'^[a-f0-9]{64}$')]
 

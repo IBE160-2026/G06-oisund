@@ -18,6 +18,7 @@ from .private_storage import database
 EMPTY_V2_BUSINESS = {
     'automatic_notice_reviews', 'automatic_notice_review_operations', 'draft_route_decisions',
     'workday_route_references', 'workday_position_anchors', 'workday_position_anchor_operations',
+    'workday_driving_trips', 'private_test_trips',
 }
 
 

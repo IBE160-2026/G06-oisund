@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 from shutil import copyfileobj
@@ -19,9 +20,12 @@ CODES = tuple('20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 
 LINE_IDS = {code: f'TRO:Line:1_{25 if code == "26B" else code.lstrip("X")}' for code in CODES}
 CODES_BY_ID = {identifier: code for code, identifier in LINE_IDS.items()}
 MAX_ARCHIVE_BYTES = 16_000_000
+EXAMPLE_LINE_ID = 'TRO:Line:1_413'
 
 
 def code_for(value):
+    if value == EXAMPLE_LINE_ID:
+        return '413'
     return CODES_BY_ID.get(value, value.strip().upper()) if isinstance(value, str) else None
 
 
@@ -108,7 +112,7 @@ def publish(catalogue, observed_at, nsr):
 
 
 def lookup(conn, service_date, now, code):
-    if code not in LINE_IDS:
+    if code not in LINE_IDS and not (code == '413' and os.environ.get('PRIVATE_LOOPBACK_DEVELOPMENT') == '1'):
         return {'coverage': 'unavailable', 'source_state': 'outside_scope',
                 'reasons': ['line_outside_network'], 'provenance': None, 'journeys': {}}
 
@@ -120,6 +124,8 @@ def lookup(conn, service_date, now, code):
         return {'coverage': 'unavailable', 'source_state': 'unavailable',
                 'reasons': ['catalogue_missing'], 'provenance': None, 'journeys': {}}
 
+    # Each published row covers this service date, including a scheduled day
+    # without departures. Observation age describes the snapshot's freshness.
     return {'coverage': 'complete', 'source_state': 'stale' if now - row['observed_at'] > timedelta(days=1) else 'available',
             'reasons': [], 'provenance': row['provenance'], 'journeys': row['journeys']}
 

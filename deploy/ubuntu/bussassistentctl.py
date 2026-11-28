@@ -208,11 +208,15 @@ def app_rollback_compatible(current, target):
     newer, older = migrations(current), migrations(target)
     if newer == older:
         return True
-    # 027 only adds one nullable column. The older reader projects its own
-    # field list and older writes leave the column untouched.
-    return (set(newer) - set(older) == {'027_notice_geography.sql'} and
-            all(newer.get(name) == digest for name, digest in older.items()) and
-            newer['027_notice_geography.sql'] == '30526cfd91b79a829a7b9b4f6a0b4e0af9b447f611d2e8abfc19f44fca1c65ad')
+    # These exact migrations are additive. Older application images leave the
+    # column and the two owner-scoped driving tables untouched.
+    compatible = {
+        '027_notice_geography.sql': '30526cfd91b79a829a7b9b4f6a0b4e0af9b447f611d2e8abfc19f44fca1c65ad',
+        '028_workday_driving_trips.sql': '3e1b0a2f56168b07b966cf3a8d044b306d168d711811c59ba6499fc5bc291e43',
+    }
+    added = set(newer) - set(older)
+    return (bool(added) and all(newer.get(name) == digest for name, digest in older.items())
+            and all(compatible.get(name) == newer[name] for name in added))
 
 
 def repair_notice_validity(path, identifier, expected, replacement):

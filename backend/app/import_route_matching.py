@@ -45,8 +45,6 @@ def activity_match(conn, content, activity, now, days):
     code = trip_code(activity.trip)
     if not all((content.service_date, line, start, end, origin, destination, code)):
         return 'missing-facts', None
-    if line not in route_catalogue.LINE_IDS:
-        return 'catalogue-missing', None
 
     local_start = date.fromisoformat(activity.start[:10])
     if not 0 <= (local_start - content.service_date).days <= 1:
@@ -62,7 +60,7 @@ def activity_match(conn, content, activity, now, days):
         if key not in days:
             days[key] = route_catalogue.lookup(conn, service_day, now, line)
         day = days[key]
-        if day['coverage'] != 'complete' or day['source_state'] != 'available':
+        if day['coverage'] != 'complete':
             continue
         have_catalogue = True
         for journey in day['journeys'].values():
@@ -103,10 +101,10 @@ def direction_label(journey, first):
 def summary(activity_id, outcome, match):
     result = {'activity_id': str(activity_id), 'outcome': outcome}
     if match:
-        _, journey, first, last = match
+        day, journey, first, last = match
         direction, destination = direction_label(journey, first)
         result.update(direction=direction, destination=destination, journey_id=journey['journey_id'],
-                      start_position=first, end_position=last)
+                      start_position=first, end_position=last, source_state=day['source_state'], provider=day['provenance'].get('provider', 'Entur'))
     return result
 
 

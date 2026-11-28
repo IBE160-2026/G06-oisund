@@ -18,7 +18,7 @@ type Decisions = { operation_id: string; expected_revision: number; expected_rou
 export type Plan = { id: string; source_draft_id: string; source_revision: number; confirmed_at: string; final_end: string; expires_at: string; state: 'confirmed'; draft: Content; acknowledgements: string[]; classifications: Record<string, string>; unknowns: { id: string; label: string }[] };
 type Summary = Pick<Plan, 'id' | 'source_draft_id' | 'source_revision' | 'expires_at'> & { service_date: string | null };
 type Deletion = { id: string; expires_at: string; body: { operation_id: string; source_revision: number } };
-type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan'; showPlan: () => void; showPreparation: () => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
+type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan'; showPlan: () => void; showPreparation: () => void; editActivity: (id: string) => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
 const uuid = (v: any): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const canonical = (v: any): string => JSON.stringify(v, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 const live = (v: any) => typeof v === 'string' && Number.isFinite(Date.parse(v)) && Date.parse(v) > privateNow();
@@ -53,12 +53,12 @@ export function validPlan(value: any): value is Plan {
 const factNames: Record<string, string> = { type: 'Aktivitetstype', raw_code: 'Opprinnelig kode', start: 'Start med dato og Oslo-offset', end: 'Slutt med dato og Oslo-offset', source_start: 'Opprinnelig startklokke', source_end: 'Opprinnelig sluttklokke', from_place: 'Fra sted', to_place: 'Til sted', trip: 'Turnummer', line: 'Linje', direction: 'Retning', uncertainty: 'Usikkerhet / ukjente fakta', provenance: 'Kilde / manuell rettelse' };
 export function Facts({ content, classifications = {}, historical = false }: { content: Content; classifications?: Record<string, string>; historical?: boolean }) {
   return <><dl>{Object.entries(content).filter(([key]) => !['activities', 'import_metadata', 'vehicle_duty_changes'].includes(key)).map(([key, value]) => <div key={key}><dt>{{ service_date: 'Tjenestedato', vehicle_duty: 'Vognløp', realtime_duty: 'Sanntidsverdi', physical_bus: historical ? 'Fysisk buss ved bekreftelse (historisk)' : 'Fysisk buss (manuelt i utkastet)' }[key] ?? key}</dt><dd>{String(value ?? 'Ukjent')}</dd></div>)}</dl>
-    <ol>{content.activities.map((activity, index) => <li key={activity.id}><h4>Aktivitet {index + 1}</h4><p>Vognløp: {effectiveDuty(content, index) ?? 'Ukjent'}</p><dl>{Object.entries(activity).filter(([key]) => key !== 'id').map(([key, value]) => <div className="fact" key={key}><dt>{factNames[key] ?? key}</dt><dd>{activityFactMissing(key === 'uncertainty' ? currentUncertainty(content, activity) : value) ? 'Ukjent' : key === 'uncertainty' ? currentUncertainty(content, activity) : displayFact(key, value)}</dd></div>)}</dl>{classifications[activity.id] && <p>Eksplisitt klassifisert som: {typeLabels[classifications[activity.id]]}</p>}</li>)}</ol>
+    <ol>{content.activities.map((activity, index) => <li key={activity.id}><h4>Aktivitet {index + 1}</h4><p>Vognløp: {effectiveDuty(content, index) ?? 'Ukjent'}</p><dl>{Object.entries(activity).filter(([key]) => key !== 'id').map(([key, value]) => <div className="fact" key={key}><dt>{factNames[key] ?? key}</dt><dd>{activityFactMissing(key === 'uncertainty' ? currentUncertainty(content, activity) : value) ? 'Ukjent' : key === 'uncertainty' ? currentUncertainty(content, activity) : key === 'type' ? typeLabels[value ?? ''] ?? value : displayFact(key, value)}</dd></div>)}</dl>{classifications[activity.id] && <p>Eksplisitt klassifisert som: {typeLabels[classifications[activity.id]]}</p>}</li>)}</ol>
     {content.import_metadata && <details><summary>Bevarte kildefakta</summary><SourceFacts metadata={content.import_metadata} historical={historical} /></details>}
     </>;
 }
 
-export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showPreparation, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt }: Props) {
+export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt }: Props) {
   const [noticeReaderOpen, setNoticeReaderOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(0);
   const [openLists, setOpenLists] = useState<Set<string>>(() => new Set());
@@ -105,6 +105,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const deletionRef = useRef<Deletion | null>(null), reading = useRef(0), sendingDeletion = useRef(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [items, setItems] = useState<Summary[]>([]);
+  const [listLoaded, setListLoaded] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('Lagre utkastet før gjennomgang.');
@@ -171,7 +172,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
         || !value.workdays.every((v: any) => v && uuid(v.id) && uuid(v.source_draft_id) && Number.isInteger(v.source_revision) && v.source_revision > 0 && live(v.expires_at) && (v.service_date === null || /^\d{4}-\d{2}-\d{2}$/.test(v.service_date)))) throw Error();
       const combined = more ? [...items, ...value.workdays] : value.workdays;
       if (new Set(combined.map((v: Summary) => v.id)).size !== combined.length) throw Error();
-      setItems(combined); setCursor(value.next_cursor); setMessage(afterConfirmation ? 'Planen er bekreftet. Planlisten er oppdatert.' : 'Planlisten er oppdatert.');
+      setItems(combined); setListLoaded(true); setCursor(value.next_cursor); setMessage(afterConfirmation ? 'Planen er bekreftet. Planlisten er oppdatert.' : 'Planlisten er oppdatert.');
     } catch (error: any) { if (alive.current && generation === reading.current && !deletionRef.current) { if (afterConfirmation && error?.status !== 401) setMessage('Planen er bekreftet. Planlisten kunne ikke oppdateres. Prøv Oppdater planlisten.'); else failure(error); } }
     finally { if (alive.current && generation === reading.current) setBusy(false); }
   }
@@ -200,7 +201,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
         || (value.blockers.length === 0 && (Date.parse(value.final_end) !== finalEnd(saved.draft) || Date.parse(value.expires_at) - Date.parse(value.final_end) !== 7 * 86400000 || !live(value.expires_at)))) throw Error();
       setRouteReview(route);
       setRouteAcknowledged(false);
-      setReview(value); setAcks([]); setClasses({}); setMessage('Gjennomgå den lagrede versjonen og beslutningene som er oppført.'); title.current?.focus();
+      setReview(value); setAcks([]); setClasses({}); setMessage(''); title.current?.focus();
     } catch (error) { if (alive.current && generation === epoch.current) failure(error); }
     finally { if (reviewRead.current === attempt) { reviewRead.current = null; if (alive.current) setBusy(false); } }
   }
@@ -352,16 +353,17 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     {review && <section aria-label="Gjennomgått versjon"><h3>Lagret versjon {review.revision}</h3><p>Siste aktivitetsslutt: {review.final_end ? date(review.final_end) : 'Uavklart'}. Planen utløper: {review.expires_at ? date(review.expires_at) : 'Uavklart'}.</p>
       {review.blockers.length > 0 && <div className="import-warning"><h4>Rett før bekreftelse</h4><ul>{review.blockers.map((v, i) => <li key={i}>{v}</li>)}</ul></div>}
       <p>Tjenestedato {review.draft.service_date ?? 'ukjent'} · vognløp {review.draft.vehicle_duty ?? 'ukjent'} · buss/vogn {review.draft.physical_bus ?? 'ukjent'} · {review.draft.activities.length} aktiviteter.</p><details><summary>Vis alle opplysninger i lagret versjon</summary><Facts content={review.draft} classifications={classes} /></details>
-      <ImportRouteMatches content={review.draft} matches={routeReview?.import_matches} />
+      <ImportRouteMatches content={review.draft} matches={routeReview?.import_matches}
+        editActivity={busy || !!pending || suspended ? undefined : editActivity} />
       {!!routeReview?.references.length && <ApprovalRouteReferences references={routeReview.references} />}
       {needsRouteAcknowledgement && <label className="confirmation-ack"><input type="checkbox" disabled={busy || !!pending || suspended} checked={routeAcknowledged}
           onChange={event => setRouteAcknowledged(event.target.checked)} />Jeg har gjennomgått rutevalgene og vil bevare dem i planen.</label>}
       <PrivateTrafficNotices available={screen === 'approval' && workspaceVisible && !suspended} request={request} />
-      <p>Godta manglende turinformasjon og gjeldende usikkerhet for passasjerturer der de er oppført nedenfor. Ukjent aktivitetstype må klassifiseres.</p>
+      {(visibleUnknowns.length > 0 || review.classifications_required.length > 0) &&
       <fieldset disabled={busy || !!pending || suspended}><legend>Beslutninger for versjon {review.revision}</legend>
         {review.classifications_required.map(id => { const index = review.draft.activities.findIndex(a => a.id === id), activity = review.draft.activities[index]; return <div key={id} className="classification-decision"><p id={'classification-context-' + id}>Opprinnelig kode: {displayFact('raw_code', activity.raw_code) ?? 'Ukjent'}. Oppgitt type: {displayFact('type', activity.type) ?? 'Ukjent'}. Start: {activity.start ? date(activity.start) : 'Ukjent dato og tid'} · slutt: {activity.end ? date(activity.end) : 'Ukjent dato og tid'}. Fra: {displayFact('from_place', activity.from_place) ?? 'Ukjent'} · til: {displayFact('to_place', activity.to_place) ?? 'Ukjent'}.</p><label>Klassifisering aktivitet {index + 1}<select aria-describedby={'classification-context-' + id} value={classes[id] ?? ''} onChange={e => { const next = { ...classes, [id]: e.target.value }; setClasses(next); const allowed = new Set(relevantUnknowns(review, next).map(item => item.id)); setAcks(current => current.filter(id => allowed.has(id))); }}><option value="">Velg eksplisitt type</option>{review.supported_types.map(kind => <option key={kind} value={kind}>{typeLabels[kind]}</option>)}</select></label></div>; })}
         {visibleUnknowns.map(item => <label className="confirmation-ack" key={item.id}><input type="checkbox" checked={acks.includes(item.id)} onChange={e => setAcks(current => e.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />Jeg har gjennomgått og godtar: {item.label}</label>)}
-      </fieldset>
+      </fieldset>}
       {!pending && <div className="controls"><button disabled={busy || busLocked || suspended || needsRouteAcknowledgement && !routeAcknowledged || review.blockers.length > 0 || acks.length !== visibleUnknowns.length || review.classifications_required.some(id => !classes[id])} onClick={() => void send()}>Bekreft gjennomgått plan</button><button disabled={busy} onClick={() => { setReview(null); setRouteReview(null); setRouteAcknowledged(false); setAcks([]); setClasses({}); setMessage('Gjennomgangen er avbrutt. Utkastet er uendret.'); }}>Avbryt gjennomgang</button></div>}
     </section>}
     {pending && <div className="controls"><button disabled={busy || busLocked || suspended} onClick={() => void send()}>Prøv samme bekreftelse igjen</button><button disabled={busy || busLocked || suspended} onClick={() => void send(true)}>Kontroller bekreftelsen</button></div>}
@@ -378,7 +380,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
         <button id="notice-entry-day" ref={notices.entry} disabled={suspended} onClick={notices.open}>Manuelt vedlikeholdte avvik</button>
         <PrivateDayTools request={request} expiresAt={sessionExpiresAt} available={!suspended && workspaceVisible}/>
       </>}<h3>Mine bekreftede planer</h3><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list()}>Oppdater planlisten</button>
-    {items.length === 0 && <p>Ingen planer er lastet.</p>}<ul>{items.map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
+    {items.length === 0 && <p>{listLoaded ? 'Ingen bekreftede planer.' : 'Vent på planlisten eller velg Oppdater planlisten.'}</p>}<ul>{items.map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
     {cursor && <button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list(true)}>Last flere planer</button>}
     </div>
   </section>;

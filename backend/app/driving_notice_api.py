@@ -91,11 +91,18 @@ def driving_notices(identifier: UUID, activity_id: UUID, request: Request):
         activity = next((a for a in plan['content']['activities'] if a['id'] == str(activity_id)), None)
         if not activity:
             draft_storage.deny()
-        now = notices.clock(conn)
-        feed = notices.health(conn, now)
         frozen = conn.execute('SELECT reference FROM workday_route_references WHERE workday_id=%s AND activity_id=%s',
                               (identifier, activity_id)).fetchone()
         route = frozen['reference'] if frozen else None
+        result = project_notices(conn, owner, activity, route)
+        workday_storage.owned(conn, owner, identifier, request)
+        auth.session(conn, request)
+        return {'workday_id': identifier, 'activity_id': activity_id, **result}
+
+
+def project_notices(conn, owner, activity, route):
+        now = notices.clock(conn)
+        feed = notices.health(conn, now)
         variants = None
 
         def dated_variants():
@@ -130,6 +137,5 @@ def driving_notices(identifier: UUID, activity_id: UUID, request: Request):
             if scoped:
                 result.append({**scoped, 'id': key, 'title': title_of(content), 'valid_until': end,
                                'source': 'entur', 'urgent': content.get('severity') in {'severe', 'verySevere'}})
-        auth.session(conn, request)
-        return {'workday_id': identifier, 'activity_id': activity_id, 'server_now': now, 'notices': sorted(result, key=lambda item: (not item['urgent'], item['valid_until'], item['id']))[:1000],
+        return {'server_now': now, 'notices': sorted(result, key=lambda item: (not item['urgent'], item['valid_until'], item['id']))[:1000],
                 'feed': feed['status'], 'old': feed['old']}

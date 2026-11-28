@@ -19,6 +19,11 @@ MIN_GPS_SAVE_GAP = timedelta(seconds=6)
 STALE_ANCHOR = 'Lagret holdepunkt er endret. Hent lagret status.'
 
 
+class FinishTrip(StrictModel):
+    activity_id: UUID
+    selection_revision: int = Field(gt=0, le=MAX_RECEIPTS, strict=True)
+
+
 class SaveAnchor(StrictModel):
     operation_id: UUID
     expected_revision: int = Field(ge=0, le=MAX_RECEIPTS, strict=True)
@@ -80,6 +85,55 @@ def read(identifier: UUID, request: Request):
                 'terminal': state in ('ended', 'aborted'), 'anchor': anchor}
 
 
+def driving_trip(conn, plan, lifecycle, anchor):
+    if lifecycle['state'] != 'active':
+        return None
+    saved = conn.execute(
+        'SELECT activity_id, selection_revision, active FROM workday_driving_trips WHERE workday_id=%s',
+        (plan['id'],),
+    ).fetchone()
+    if saved is not None:
+        return saved
+    # Releases before 2.1 stored their current stop in the workday anchor.
+    if anchor is not None and (anchor['saved_at'] >= lifecycle['started_at'] or anchor['origin'] == 'manual'):
+        return {'activity_id': anchor['activity_id'], 'selection_revision': anchor['revision'], 'active': True}
+    return None
+
+
+def save_driving_trip(conn, identifier, activity_id, revision, active):
+    conn.execute(
+        'INSERT INTO workday_driving_trips(workday_id,activity_id,selection_revision,active) VALUES (%s,%s,%s,%s) '
+        'ON CONFLICT(workday_id) DO UPDATE SET activity_id=EXCLUDED.activity_id, '
+        'selection_revision=EXCLUDED.selection_revision, active=EXCLUDED.active',
+        (identifier, activity_id, revision, active),
+    )
+
+
+@router.get('/driving-trip')
+def read_driving_trip(identifier: UUID, request: Request):
+    with database() as conn:
+        owner, plan = access(conn, identifier, request)
+        lifecycle = workday_lifecycle_storage.current(conn, plan)
+        trip = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
+        workday_storage.owned(conn, owner, identifier, request)
+        return {'workday_id': identifier, 'trip': trip}
+
+
+@router.post('/driving-trip/finish')
+def finish_driving_trip(identifier: UUID, body: FinishTrip, request: Request):
+    with database() as conn:
+        owner, plan = access(conn, identifier, request)
+        workday_storage.require_mutable(conn, plan)
+        lifecycle = workday_lifecycle_storage.current(conn, plan)
+        trip = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
+        if trip is None or trip['activity_id'] != body.activity_id or trip['selection_revision'] != body.selection_revision:
+            raise HTTPException(409, 'Aktiv tur er endret. Hent lagret turstatus.')
+        if trip['active']:
+            save_driving_trip(conn, identifier, body.activity_id, body.selection_revision, False)
+        workday_storage.owned(conn, owner, identifier, request)
+        return {'workday_id': identifier, 'trip': {**trip, 'active': False}}
+
+
 def operation(conn, operation_id):
     return conn.execute('SELECT o.*,w.owner FROM workday_position_anchor_operations o '
                         'JOIN workdays w ON w.id=o.workday_id WHERE o.id=%s', (operation_id,)).fetchone()
@@ -136,13 +190,17 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                 or body.coordinate_revision != (point['revision'] if point else None)
                 or (body.origin == 'gps' and not point)):
             raise HTTPException(422, 'Holdeplassen har ingen bekreftet plattformkobling for dette lagringsforsøket.')
-        # Selection is read-only here. A stale tab cannot save on an activity
-        # that another tab has already replaced.
+        lifecycle = workday_lifecycle_storage.current(conn, plan)
+        trip = driving_trip(conn, plan, lifecycle, previous)
         if body.driving:
-            state = workday_lifecycle_storage.current(conn, plan)['state']
+            state = lifecycle['state']
             if state != 'active' and not (state == 'confirmed' and body.origin == 'manual'):
                 raise HTTPException(409, 'Skiftet må være startet og aktivt.')
+            if body.origin == 'gps' and (trip is None or not trip['active'] or trip['activity_id'] != body.activity_id):
+                raise HTTPException(409, 'Bekreft turen manuelt før GPS-anslaget kan lagres.')
         else:
+            if trip and trip['active'] and trip['activity_id'] != body.activity_id:
+                raise HTTPException(409, 'Bekreft turbyttet i Dagen din.')
             selection = conn.execute('SELECT activity_id FROM workday_selections WHERE workday_id=%s',
                                      (identifier,)).fetchone()
             if not selection or selection['activity_id'] != body.activity_id:
@@ -213,5 +271,14 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                       point['quay_version'] if point else None, point['stop_place_version'] if point else None,
                       route['service_date'], route['journey_id'], route['pattern_id'], call['occurrence_id'],
                       quay, parent, body.origin, evidence, asserted, now, carried))
+        if body.driving and body.origin == 'manual' and lifecycle['state'] == 'active':
+            save_driving_trip(conn, identifier, body.activity_id, revision, True)
+        elif body.driving and body.origin == 'gps':
+            # Persist the selection revision when continuing a legacy anchor.
+            conn.execute(
+                'INSERT INTO workday_driving_trips(workday_id,activity_id,selection_revision,active) VALUES (%s,%s,%s,true) '
+                'ON CONFLICT(workday_id) DO NOTHING',
+                (identifier, body.activity_id, trip['selection_revision']),
+            )
         workday_storage.owned(conn, owner, identifier, request)
         return accepted(receipt)

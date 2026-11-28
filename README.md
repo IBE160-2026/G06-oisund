@@ -28,24 +28,36 @@ pwsh -NoProfile -File scripts/v2-local.ps1 -Mode Owner
 
 Terminalen viser helseadressene etter at containerne er klare. Vent på `Open http://127.0.0.1:19661/private` og at Vite viser adressen som klar. La terminalen stå åpen. [Åpne det lokale arbeidsrommet](http://127.0.0.1:19661/private).
 
-### Opprett prøvekonto og lagre et skift
+### Faglærerprøve med Eksempel 3
 
-Åpne en **andre PowerShell 7-terminal** i samme prosjektmappe mens appen kjører. Opprett prøvekontoen én gang. Skriv et lokalt passord på minst 12 tegn når terminalen ber om det.
+Åpne en **andre PowerShell 7-terminal** i repoets rot mens appen kjører. Last det lokale januargrunnlaget og opprett en prøvebruker én gang. Skriv et lokalt passord på minst 12 tegn når terminalen ber om det.
 
 ```powershell
-docker compose -p ibe160-v2-owner -f compose.v2.yaml exec private-api python -m app.manage provision v2-owner-trial
+docker compose -p ibe160-v2-owner -f compose.v2.yaml exec private-api python -m app.example_route_catalogue
+docker compose -p ibe160-v2-owner -f compose.v2.yaml exec private-api python -m app.manage provision v2-teacher-trial
 ```
 
-1. Logg inn som `v2-owner-trial` på [det lokale arbeidsrommet](http://127.0.0.1:19661/private). Du skal se **Mine utkast**.
-2. Under **Velg tekst-PDF** åpner du [Eksempelfiler/Testskift-A.pdf](Eksempelfiler/Testskift-A.pdf) fra prosjektmappen. **Importsammendrag** viser fem aktiviteter i det syntetiske skiftet. Åpne **Vis alle kildefakta fra PDF** og sammenlign aktivitetene med skift A i [fasiten](Eksempelfiler/Fasit-testskift.json).
-3. Velg **Alt stemmer – lagre og fortsett**. Vent til skjermen for gjennomgang av det lagrede utkastet vises.
-4. Velg **Forberedelse og planlister**. Under **Mine utkast** åpner du raden **Åpne … · versjon 1** og kontrollerer at det samme skiftet vises.
+1. Åpne [det lokale arbeidsrommet](http://127.0.0.1:19661/private) og logg inn som `v2-teacher-trial`. Velg [Eksempel-3-anonymisert.pdf](Eksempelfiler/Eksempel-3-anonymisert.pdf) under **Velg tekst-PDF**.
+2. Importen skal vise 11. januar 2030, seks aktiviteter og to rutetreff. Linje 28, tur 1010, går 07.25–08.09 fra Solligården til Hamna skole øst og viser **Inngående · Hamna via sentrum**. Linje 28, tur 1023, går 08.09–08.59 fra Hamna skole øst til Solligården og viser **Utgående · Solligården via sentrum**.
+3. Velg **Alt stemmer – lagre og fortsett**. Kontroller de samme rutene i den lagrede versjonen. Velg **Bekreft gjennomgått plan**. Begge rutene har entydige treff.
+4. I **Dagen din** fyller du inn **Fysisk buss**, for eksempel `1270`, og velger **Lagre fysisk buss**. Velg **Start skift** og **Bekreft skiftstart**. Faktisk skiftstart registreres hos den lokale serveren.
+5. I kjørevisningen viser **Første avgang** linje 28, Solligården og 07.25. Velg **Klar på første stopp**. Første stopp er Solligården. De neste to i den lokale demonstrasjonsruta er Forsvarsmuseet og Durmålselva. **Til Dagen din** og **Gjenoppta kjøring** lar deg bytte visning mens skiftet fortsetter.
 
-Når en passasjertur har ett entydig treff i den daterte Entur-katalogen, viser gjennomgangen retning, destinasjon og delstrekning. Den samme rutereferansen følger med til den bekreftede planen. Ved uavklart treff kan du rette utkastet eller velge avgang selv. De fiktive turene i Testskift A har ingen avgang i Tromsø-katalogen.
+Konto, PDF og lagring kjører på din egen PC. For synlig kjøreprøve med styrt nettleserklokke og sammenhengende simulert GPS, kjør denne kommandoen fra repoets rot mens appen kjører. Prøven bruker Microsoft Edge på Windows.
 
-Velg **Dagen din** for å åpne en bekreftet plan, se Tromsø-været, lese avvik eller bruke førerverktøyene. Etter godkjenning kan du lagre fysisk buss og bruke **Skiftstart** øverst i den åpne planen. **Til Dagen din** åpner dagsplanen mens skiftet fortsetter, og **Gjenoppta kjøring** åpner kjørevisningen igjen. Tillat posisjon i nettleseren for å bruke holdeplassprogresjon og vegmatching under kjøring.
+```powershell
+npm --prefix frontend run demo:desktop
+```
 
-Konto, PDF og lagring fungerer på din egen PC. Du bruker ditt eget lokale passord og filen som følger med repoet. Ubuntu-serveren og Cloudflare Access brukes i feltoppsettet.
+Logg inn i vinduet som åpnes. Prøven laster opp Eksempel 3, kontrollerer to treff, godkjenner, registrerer buss og starter skiftet. Den bekrefter Solligården, simulerer avgangen og følger automatisk progresjonen til Forsvarsmuseet og Durmålselva. Simuleringen er merket i vinduet. Vent omtrent ett minutt fra skiftstart. Terminalen viser de observerte treffene og stoppene. Lukk vinduet og kjør kommandoen på nytt for en ny prøve. Med annen lokal port kan du legge til `-- http://127.0.0.1:19711`.
+
+**Prompt for Claude Code eller Codex, fra repoets rot**
+
+> Følg «Kjør lokalt» og «Faglærerprøve med Eksempel 3» i README. Last eksempelkatalogen, åpne den synlige desktopprøven og la meg skrive inn det lokale passordet i nettleseren. Rapporter valgt PDF, forventede og faktiske rutetreff, forventede og viste stopp og hvor prøven eventuelt stanset. Rapporter observasjonen før du gjør noen retting.
+
+Eksempel 1–8 har 57 passasjerturer. Eksempel 9 viser åtte aktiviteter og null passasjerturer. [Fasit, kilder og plattformbegrensninger](Eksempelfiler/README.md#lokalt-rutegrunnlag-for-faglærer).
+
+**Testskift A–E** og [fasiten](Eksempelfiler/Fasit-testskift.json) er fiktive import- og valideringsprøver. De har ingen tilhørende avganger for rutebasert kjørevisning.
 
 ### Stopp og åpne skiftet igjen
 
@@ -68,14 +80,14 @@ $prove = @('-Mode', 'Owner', '-ProjectName', 'ibe160-v2-readme-trial', '-UiPort'
 pwsh -NoProfile -File scripts/v2-local.ps1 @prove
 ```
 
-Åpne `http://127.0.0.1:19711/private`. Bruk `ibe160-v2-readme-trial` som prosjektnavn i kontokommandoen, tjenestestatus og begge importene nedenfor. Helseadressene bruker port 19712 og 19713. Bruk samme utsjekk og de samme argumentene for å starte igjen, og legg til `-Stop` for å stoppe. Det nye prosjektnavnet gir egne Docker-volumer, eget nettverk og egen databasenøkkelfil.
+Åpne `http://127.0.0.1:19711/private`. Bruk `ibe160-v2-readme-trial` som prosjektnavn i kataloglastingen, kontokommandoen, tjenestestatus og de valgfrie importene. Start desktopprøven med den lokale adressen som argument. Helseadressene bruker port 19712 og 19713. Bruk samme utsjekk og de samme argumentene for å starte igjen, og legg til `-Stop` for å stoppe. Det nye prosjektnavnet gir egne Docker-volumer, eget nettverk og egen databasenøkkelfil.
 
 ## Datagrunnlag lokalt
 
 | Funksjon | Tilgjengelig lokalt |
 | --- | --- |
 | PDF, utkast og godkjenning | Virker med lokal konto og eksempelfil etter oppstart. |
-| Ruteoppslag og holdeplassassistanse | Importer offentlige Entur-rutetider og NSR-plattformer for driftsdatoen. Automatisk progresjon krever valgt tur, et eksplisitt startpunkt og god nok GPS. |
+| Ruteoppslag og holdeplassassistanse | Last det lokale eksempelgrunnlaget for januar 2030 eller importer offentlige Entur-rutetider og NSR-plattformer for den aktuelle driftsdatoen. Automatisk progresjon krever valgt tur, et eksplisitt startpunkt og god nok GPS. |
 | GPS-fart | Krever posisjonstillatelse og en fersk fartsmåling fra enheten. På en stasjonær PC kan fart mangle. |
 | Vegmatching og fartsgrense | Importer en NVDB-pakke for aktuell Oslo-dato. Tallfestet grense og forvarsel krever ytterligere kvalifisert kildegrunnlag. Den løpende vegdatainnhentingen og WFS-oppdateringen er prøvd i Ubuntu-feltoppsettet. |
 | Automatiske avvik | Entur-innhenting krever internett. **Les trafikkavvik** ved godkjenning og skiftstart, eller **Automatiske avvik** i planen. Utløpte meldinger forsvinner fra visningen. Lesing og skiftstart krever ingen manuell kildekontroll. |
@@ -111,7 +123,7 @@ Gå til **Dagen din**. Trykk **Åpne vegområde og GPS-fart**, og trykk **Start 
 
 ## Versjoner og feltprøver
 
-Versjon 2.0.1 kvalifiserte 7 280 tidligere uavklarte stoppforekomster på sju plattformer i den automatiserte katalogkontrollen. Tidligere kvalifiserte forekomster beholdt riktig plattform og koordinater. Velg og lagre en allerede lagret avgang på nytt for å bruke den nye plattformkoblingen. Fysisk GPS og faktisk progresjon på bussen gjenstår. [Testrapport og feltoppskrift](docs/v2-field-trial.md#holdeplassprogresjon-i-feltkatalogen).
+v2.0.1 ble rullet ut på Ubuntu som testkandidat uten egen tag eller GitHub Release. Plattformrettelsen er videreført i v2.1.0-kandidaten. Den automatiserte katalogkontrollen kvalifiserte 7 280 tidligere uavklarte stoppforekomster på sju plattformer. Tidligere kvalifiserte forekomster beholdt riktig plattform og koordinater. Velg og lagre en allerede lagret avgang på nytt for å bruke den nye plattformkoblingen. Fysisk GPS og faktisk progresjon på bussen gjenstår. [Testrapport og feltoppskrift](docs/v2-field-trial.md#holdeplassprogresjon-i-feltkatalogen).
 
 ## Innlevering og dokumentasjon
 

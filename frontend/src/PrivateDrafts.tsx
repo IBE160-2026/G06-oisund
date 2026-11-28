@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { recoverOperation } from './recoverOperation';
 import { PrivateTimeInput } from './PrivateTimeInput';
 import { PrivateConfirmation } from './PrivateConfirmation';
+import { PrivateTestTrip } from './PrivateTestTrip';
 import { DraftRouteReview, readDraftRoutes, routeMatchDescription, savedImportMatches, type ImportRouteMatch } from './PrivateRouteReference';
 import { PrivateImport, SourceFacts, validMetadata, type ImportMetadata } from './PrivateImport';
 import { dutyChanges, effectiveDuty, dutySuffix, importIssues, originalActivity, sameFact, currentUnknowns, currentUncertainty, displayFact, type DutyChange } from './draftInterpretation';
@@ -72,7 +73,7 @@ function ActivityComparison({ content, activity, index, match, unresolved }: { c
     {(unresolved.start || unresolved.end) && <p className="pending-time">Inntastet {unresolved.start && unresolved.end ? 'start og slutt' : unresolved.start ? 'start' : 'slutt'} er uavklart. Kontroller dato og klokkeslett. Inndata er beholdt.</p>}
     {unknowns.length > 0 && <p className="current-unknown">Gjeldende ukjente fakta: {unknowns.join(', ')}. Tomme steder betyr ukjent. Utkastet er ikke bekreftet.</p>}
     {match && <p className={match.outcome === 'matched' ? 'draft-entur-match' : 'current-unknown'}>
-      {match.outcome === 'matched' ? 'Entur · ' : 'Kontroller tur ' + (activity.trip || 'uten turnummer') + ' · '}{routeMatchDescription(match, activity.direction)}
+      {match.outcome === 'matched' ? (match.provider ?? 'Entur') + ' · ' : 'Kontroller tur ' + (activity.trip || 'uten turnummer') + ' · '}{routeMatchDescription(match, activity.direction)}
     </p>}
     {changed && <p className="correction-marker">Manuelt rettet fra opprinnelig tolkning. Åpne sammenligningen for feltverdier.</p>}
     {original && <details className="activity-comparison"><summary>Opprinnelig og gjeldende · aktivitet {index + 1}</summary><dl>{compared.map(([key, label]) => <div className="comparison-fact" key={key}><dt>{label}{!pending(key) && !sameFact(key, activity[key], original[key]) && <span className="correction-marker"> · Manuelt rettet</span>}</dt><dd>Opprinnelig: {displayFact(key, original[key]) ?? 'Ukjent'}</dd><dd>Gjeldende: {pending(key) ? 'Inntastet tidspunkt er uavklart; inndata er beholdt.' : displayFact(key, activity[key]) ?? 'Ukjent'}</dd></div>)}</dl><p>Retning, usikkerhetsnotat og kilde / manuell rettelse har ikke eget sammenligningsgrunnlag. Notater kan komme fra importen eller være manuelt skrevet.</p></details>}
@@ -142,6 +143,12 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
   const focusLoadedCount = useRef(false);
   const changes = dutyChanges(content);
   const issues = importIssues(content);
+  const compactActivities = Boolean(content.import_metadata) && content.activities.length > 8;
+  const [openedActivity, setOpenedActivity] = useState<string>();
+  function openActivity(id: string) {
+    setOpenedActivity(id);
+    requestAnimationFrame(() => document.getElementById('activity-' + id)?.focus());
+  }
   const dirty = canonical(content) !== canonical(saved?.draft ?? empty()) || !!pending || !!pendingDelete || saveUnavailable || Object.values(timeStates).some(value => value.dirty);
   const unresolvedTimes = Object.values(timeStates).some(value => value.unresolved);
   const busOtherChanges = !saved || canonical({ ...content, physical_bus: saved.draft.physical_bus }) !== canonical(saved.draft) || Object.values(timeStates).some(value => value.dirty || value.unresolved);
@@ -474,7 +481,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
       <p>Historiske varsler fra den opprinnelige tolkningen beholdes også etter manuelle rettelser. Se gjeldende ukjente fakta ved hver aktivitet. Du kan lagre et uferdig utkast; det er ikke bekreftet.</p>
       <ul>{issues.map((issue, index) => {
         const activityIndex = content.activities.findIndex(activity => activity.id === issue.activityId);
-        return <li key={index}>{issue.text} {activityIndex >= 0 && <button type="button" onClick={() => document.getElementById('activity-' + issue.activityId)?.focus()}>Se aktivitet {activityIndex + 1}</button>}{issue.activityId && activityIndex < 0 && <span> Opprinnelig aktivitet er fjernet fra utkastet.</span>}</li>;
+        return <li key={index}>{issue.text} {activityIndex >= 0 && <button type="button" onClick={() => openActivity(issue.activityId!)}>Se aktivitet {activityIndex + 1}</button>}{issue.activityId && activityIndex < 0 && <span> Opprinnelig aktivitet er fjernet fra utkastet.</span>}</li>;
       })}</ul></section>}
     <button disabled={!saved || dirty || entryLocked || !!comparison} onClick={showApproval}>Gjennomgå lagret utkast</button><form className="draft-form" onSubmit={event => { event.preventDefault(); void save(); }}>
       <fieldset disabled={entryLocked}><legend>Dagens opplysninger</legend>
@@ -489,7 +496,20 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
         <p>Alle klokkeslett bruker Oslo-tid. Velg riktig kalenderdag for nattarbeid. Opprinnelige klokker som 25:10 kan beholdes i kildefeltene. Tomme klokkeslett betyr ukjent.</p>
         {!content.service_date && <p className="current-unknown">Gjeldende ukjent opplysning: tjenestedato.</p>}
         {content.activities.length === 0 && <p className="current-unknown">Ingen aktiviteter. Utkastet er uferdig og ikke bekreftet.</p>}
-        {content.activities.map((activity, index) => <fieldset key={activity.id} id={'activity-' + activity.id} tabIndex={-1}><legend>Aktivitet {index + 1}</legend>
+        {compactActivities && <section aria-label="Finn aktivitet">
+          <h3>Aktiviteter</h3>
+          <ol className="draft-activity-index">{content.activities.map((activity, index) => {
+            const match = previewMatch(activity);
+            return <li key={activity.id}><button type="button" aria-expanded={openedActivity === activity.id}
+              aria-controls={'activity-' + activity.id}
+              onClick={() => openedActivity === activity.id ? setOpenedActivity(undefined) : openActivity(activity.id)}>
+              Aktivitet {index + 1} · {activity.line && activity.trip ? 'linje ' + activity.line + ' · tur ' + activity.trip : displayFact('type', activity.type) ?? 'Ukjent aktivitet'}
+              {activity.source_start && ' · ' + activity.source_start}
+            </button>{match && <small>{routeMatchDescription(match, activity.direction)}</small>}</li>;
+          })}</ol>
+        </section>}
+        {content.activities.map((activity, index) => <fieldset key={activity.id} id={'activity-' + activity.id}
+          tabIndex={-1} hidden={compactActivities && openedActivity !== activity.id}><legend>Aktivitet {index + 1}</legend>
           <ActivityComparison content={content} activity={activity} index={index} match={previewMatch(activity)} unresolved={{ start: !!timeStates[activity.id + ':start']?.unresolved, end: !!timeStates[activity.id + ':end']?.unresolved }} />
           <p>Gjeldende vognløp: {effectiveDuty(content, index) ?? 'ukjent'} · sanntidsverdi {dutySuffix(effectiveDuty(content, index)) ?? 'ukjent'}.</p>
           {changes.some(change => change.from_activity_id === activity.id) ? <div className="duty-change">
@@ -500,7 +520,11 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
           <div className="draft-grid">{fields.filter(([key]) => key !== 'start' && key !== 'end').map(([key, label]) => <label key={key} className={key === 'uncertainty' && issues.some(issue => issue.activityId === activity.id) ? 'import-warning' : undefined}>{label}<input aria-label={label} aria-describedby={key === 'uncertainty' && issues.some(issue => issue.activityId === activity.id) ? 'uncertainty-source-' + activity.id : undefined} maxLength={2 * textLimit(key)} value={(key === 'uncertainty' ? currentUncertainty(content, activity, false) : displayFact(key, activity[key])) ?? ''} onChange={e => edit({ ...content, activities: content.activities.map(a => a.id === activity.id ? { ...a, [key]: (e.target.value === 'tur' && displayFact(key, a[key]) === 'tur' ? a[key] : key === 'type' && e.target.value === 'tur' ? 'trip' : boundedText(e.target.value, textLimit(key))) || null } : a) })} />{key === 'uncertainty' && issues.some(issue => issue.activityId === activity.id) && <small id={'uncertainty-source-' + activity.id}>Fra importen: {issues.filter(issue => issue.activityId === activity.id).map(issue => issue.text).join(' ')}</small>}</label>)}</div>
           <div className="controls"><button type="button" disabled={index === 0} onClick={() => { const rows = [...content.activities]; [rows[index - 1], rows[index]] = [rows[index], rows[index - 1]]; edit({ ...content, activities: rows }); }}>Flytt opp</button><button type="button" onClick={() => removeActivity(activity)}>Fjern aktivitet {index + 1}</button></div>
         </fieldset>)}
-        <button type="button" disabled={content.activities.length >= 200} onClick={() => edit({ ...content, activities: [...content.activities, { id: crypto.randomUUID(), ...Object.fromEntries(fields.map(([key]) => [key, null])) }] })}>Legg til aktivitet</button>
+        <button type="button" disabled={content.activities.length >= 200} onClick={() => {
+          const id = crypto.randomUUID();
+          edit({ ...content, activities: [...content.activities, { id, ...Object.fromEntries(fields.map(([key]) => [key, null])) }] });
+          openActivity(id);
+        }}>Legg til aktivitet</button>
       </fieldset>
       {unresolvedTimes && <p>Kontroller uavklarte datoer og klokkeslett før lagring. Inndata er beholdt.</p>}
       <button disabled={busy || suspended || !!comparison || !!pendingDelete || saveUnavailable || draftExpired || unresolvedTimes || routeLocked || !pending && !!busError(content.physical_bus)} type="submit">{pending ? 'Prøv samme lagringsforsøk igjen' : 'Lagre utkast'}</button>
@@ -515,6 +539,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
     {comparison && <section aria-label="Sammenlign versjoner"><h3>Lagret versjon {comparison.revision}</h3><p>Lokale endringer står i skjemaet. Last inn lagret versjon for å forkaste dem.</p><dl><dt>Tjenestedato</dt><dd>{comparison.draft.service_date ?? 'Ukjent'}</dd><dt>Vognløp</dt><dd>{comparison.draft.vehicle_duty ?? 'Ukjent'}</dd><dt>Sanntidsverdi</dt><dd>{comparison.draft.realtime_duty ?? 'Ukjent'}</dd><dt>Buss/vogn</dt><dd>{comparison.draft.physical_bus ?? 'Ukjent'}</dd></dl><ol>{comparison.draft.activities.map((activity, index) => <li key={activity.id}><dl><dt>Gjeldende vognløp</dt><dd>{effectiveDuty(comparison.draft, index) ?? 'Ukjent'} · sanntidsverdi {dutySuffix(effectiveDuty(comparison.draft, index)) ?? 'Ukjent'}</dd>{fields.map(([key, label]) => <div className="fact" key={key}><dt>{label}</dt><dd>{displayFact(key, activity[key]) ?? 'Ukjent'}</dd></div>)}</dl></li>)}</ol><button onClick={() => { if (window.confirm('Forkaste lokale endringer og laste lagret versjon?')) void reopen(comparison.id, true); }}>Last inn lagret versjon</button></section>}
     </div></fieldset>
     </section>
-    <PrivateConfirmation sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
+    <PrivateConfirmation sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
+    <PrivateTestTrip request={request} mutation={mutation} enabled={workspaceVisible && !suspended && (screen === 'upload' || screen === 'plan')}/>
   </div>;
 }

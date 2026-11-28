@@ -1,0 +1,2999 @@
+{
+  "manifest": "local-shift-examples-v1",
+  "route_generation": "1795733985884096",
+  "observed_at": "2026-11-27T18:02:38+00:00",
+  "platform_source": {
+    "scope": "current-and-future",
+    "sha256": "c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2",
+    "contract": "nsr-quay-coordinate-v1",
+    "provider": "Entur NSR",
+    "revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+    "fetched_at": "2026-11-27T18:02:39+00:00",
+    "source_url": "https://storage.googleapis.com/marduk-production/tiamat/CurrentAndFuture_latest.zip?generation=1795777318593107",
+    "license_url": "https://data.norge.no/nlod/en/2.0",
+    "publication": "2026-11-27T12:00:30.421"
+  },
+  "patterns": {
+    "30|Sorgenfri|Folkeparken|Telegrafbukta|Sydspissen|Thorshaugvegen|Bjerkakervegen|Lanesbukta|Solbakken|Strandkanten|Polaria|Nerstranda|Roald Amundsens plass|Smørtorget|Skippergata|Seminarbakken|Hansjordnesbukta|Lærfabrikken|Arneberg|Kræmer|Bjørnstrand|Borgtunvegen|UiT/Planetariet|The Arctic University|Universitetssykehuset Nord-Norge": {
+      "direction": "inbound",
+      "destination": "UNN via sentrum",
+      "quays": [
+        "NSR:Quay:92206",
+        "NSR:Quay:95113",
+        "NSR:Quay:94206",
+        "NSR:Quay:93683",
+        "NSR:Quay:88346",
+        "NSR:Quay:95270",
+        "NSR:Quay:92102",
+        "NSR:Quay:91683",
+        "NSR:Quay:93252",
+        "NSR:Quay:97040",
+        "NSR:Quay:95538",
+        "NSR:Quay:88429",
+        "NSR:Quay:95303",
+        "NSR:Quay:91057",
+        "NSR:Quay:90149",
+        "NSR:Quay:88531",
+        "NSR:Quay:93435",
+        "NSR:Quay:94485",
+        "NSR:Quay:91541",
+        "NSR:Quay:95548",
+        "NSR:Quay:95787",
+        "NSR:Quay:89269",
+        null,
+        "NSR:Quay:89251"
+      ]
+    },
+    "30|Universitetssykehuset Nord-Norge|The Arctic University|UiT/Planetariet|Borgtunvegen|Trofi|Bjørnstrand|Kræmer|Arneberg|Lærfabrikken|Seminarbakken|Skippergata|Torgsenteret|Bankgata|Fiskergata|Polaria|Solbakken|Lanesbukta|Bjerkakervegen|Thorshaugvegen|Sydspissen|Telegrafbukta|Folkeparken|Sorgenfri": {
+      "direction": "outbound",
+      "destination": "Sorgenfri via sentrum",
+      "quays": [
+        "NSR:Quay:89253",
+        null,
+        "NSR:Quay:89268",
+        "NSR:Quay:95786",
+        "NSR:Quay:88758",
+        "NSR:Quay:95550",
+        "NSR:Quay:91542",
+        "NSR:Quay:94483",
+        "NSR:Quay:93434",
+        "NSR:Quay:108762",
+        "NSR:Quay:91058",
+        "NSR:Quay:88527",
+        "NSR:Quay:90611",
+        "NSR:Quay:94869",
+        "NSR:Quay:97041",
+        "NSR:Quay:91682",
+        "NSR:Quay:92101",
+        "NSR:Quay:95271",
+        "NSR:Quay:88347",
+        "NSR:Quay:93684",
+        "NSR:Quay:94204",
+        "NSR:Quay:95112",
+        "NSR:Quay:92206"
+      ]
+    },
+    "28|Solligården|Reinen skole|Pyramiden|Fredrik Langes gate|Trykkbassenget|Stalheim|Giæverbukta bussterminal|Hamna skole øst": {
+      "direction": "inbound",
+      "destination": "Hamna via sentrum",
+      "quays": [
+        "NSR:Quay:91887",
+        "NSR:Quay:97159",
+        "NSR:Quay:97079",
+        "NSR:Quay:95300",
+        "NSR:Quay:88923",
+        "NSR:Quay:92312",
+        "NSR:Quay:95713",
+        "NSR:Quay:88357"
+      ]
+    },
+    "28|Hamna skole øst|Hamna skole nord|Giæverbukta bussterminal|Stalheim|Trykkbassenget|Torgsenteret|Pyramiden|Reinen skole|Solligården": {
+      "direction": "outbound",
+      "destination": "Solligården via sentrum",
+      "quays": [
+        "NSR:Quay:88357",
+        "NSR:Quay:88352",
+        "NSR:Quay:95714",
+        "NSR:Quay:92311",
+        "NSR:Quay:88924",
+        "NSR:Quay:90590",
+        "NSR:Quay:97078",
+        "NSR:Quay:97158",
+        "NSR:Quay:91888"
+      ]
+    },
+    "24|Skognesvegen|Giæverbukta bussterminal|Grønnåsen kirke|Templarheimen|Kystens hus|Kraftforsyninga|Kroken sykehjem": {
+      "direction": "outbound",
+      "destination": "Kroken sør via sentrum",
+      "quays": [
+        "NSR:Quay:91967",
+        "NSR:Quay:95713",
+        "NSR:Quay:96142",
+        "NSR:Quay:96029",
+        "NSR:Quay:88813",
+        "NSR:Quay:91305",
+        "NSR:Quay:91451"
+      ]
+    },
+    "24|Kroken sykehjem|Lunheim skole|Kraftforsyninga|Fredrik Langes gate|Templarheimen|Grønnåsen kirke|Giæverbukta bussterminal|Skognesvegen": {
+      "direction": "inbound",
+      "destination": "Skognesvegen via sentrum",
+      "quays": [
+        "NSR:Quay:91450",
+        "NSR:Quay:93289",
+        "NSR:Quay:91304",
+        "NSR:Quay:95300",
+        "NSR:Quay:96030",
+        "NSR:Quay:96143",
+        "NSR:Quay:95718",
+        "NSR:Quay:91966"
+      ]
+    },
+    "33|Bankgata|Sydspissen|Fagereng|Giæverbukta bussterminal|Universitetssykehuset Nord-Norge": {
+      "direction": "outbound",
+      "destination": "UNN via Fagereng",
+      "quays": [
+        "NSR:Quay:90611",
+        "NSR:Quay:93684",
+        "NSR:Quay:94504",
+        "NSR:Quay:95713",
+        "NSR:Quay:89251"
+      ]
+    },
+    "413|Olavsvern|Sandvik kryss|Tromsøsvingen|Solligården|Reinen skole|Pyramiden|Skipper Arnesens veg": {
+      "direction": "inbound",
+      "destination": "Tromstun",
+      "quays": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "20|Skattøra Borettslag|Utsikten|Universitetssykehuset Nord-Norge|Universitetssykehuset Nord-Norge|Kystens hus|Kraftforsyninga|Lunheim vest|Malmvegen snuplass": {
+      "direction": "outbound",
+      "destination": "Malmvegen snuplass via sentrum",
+      "quays": [
+        "NSR:Quay:90847",
+        "NSR:Quay:89397",
+        "NSR:Quay:89253",
+        "NSR:Quay:89253",
+        "NSR:Quay:88813",
+        "NSR:Quay:91305",
+        "NSR:Quay:93292",
+        null
+      ]
+    },
+    "22|Malmvegen snuplass|Krokensenteret|Lunheim skole|Universitetssykehuset Nord-Norge|Giæverbukta bussterminal|Skognesvegen": {
+      "direction": "inbound",
+      "destination": "Tromsø lufthavn",
+      "quays": [
+        null,
+        null,
+        "NSR:Quay:93289",
+        "NSR:Quay:89253",
+        "NSR:Quay:95718",
+        "NSR:Quay:91966"
+      ]
+    },
+    "24|Kroken sykehjem|Lunheim skole|Kraftforsyninga|Fredrik Langes gate|Fredrik Langes gate|Templarheimen|Grønnåsen kirke|Giæverbukta bussterminal|Skognesvegen": {
+      "direction": "inbound",
+      "destination": "Skognesvegen via sentrum",
+      "quays": [
+        "NSR:Quay:91450",
+        "NSR:Quay:93289",
+        "NSR:Quay:91304",
+        "NSR:Quay:95300",
+        "NSR:Quay:95300",
+        "NSR:Quay:96030",
+        "NSR:Quay:96143",
+        "NSR:Quay:95718",
+        "NSR:Quay:91966"
+      ]
+    },
+    "X35|Universitetssykehuset Nord-Norge|Workinnmarka skole|Stalheim|Myreng|Skoglyst": {
+      "direction": "outbound",
+      "destination": "Skoglyst via Workinnmarka",
+      "quays": [
+        "NSR:Quay:89253",
+        "NSR:Quay:90424",
+        "NSR:Quay:92311",
+        "NSR:Quay:94033",
+        "NSR:Quay:91832"
+      ]
+    },
+    "X43|Breivika|Kvaløysletta terminal|Nisevegen snuplass|Storelv snuplass|Eidkjosen": {
+      "direction": "outbound",
+      "destination": "Eidkjosen",
+      "quays": [
+        "NSR:Quay:96039",
+        "NSR:Quay:91632",
+        "NSR:Quay:95877",
+        null,
+        "NSR:Quay:93903"
+      ]
+    },
+    "42|Skattøra Borettslag|Utsikten|Breivika|Kræmer|Bankgata|Bankgata|Giæverbukta bussterminal|Tromsø lufthavn|Kvaløysletta terminal|Nisevegen snuplass|Storelv snuplass|Eidkjosen": {
+      "direction": "outbound",
+      "destination": "Eidkjosen via sentrum",
+      "quays": [
+        "NSR:Quay:90847",
+        "NSR:Quay:89397",
+        "NSR:Quay:96040",
+        "NSR:Quay:91542",
+        "NSR:Quay:90611",
+        "NSR:Quay:90611",
+        "NSR:Quay:95715",
+        "NSR:Quay:95088",
+        "NSR:Quay:91632",
+        "NSR:Quay:95877",
+        null,
+        "NSR:Quay:93903"
+      ]
+    },
+    "42|Eidkjosen|Storelv snuplass|Nisevegen snuplass|Kvaløysletta terminal|Tromsø lufthavn|Giæverbukta bussterminal|Kræmer|Breivika|Utsikten|Skattøra Borettslag": {
+      "direction": "inbound",
+      "destination": "Skattøra via sentrum",
+      "quays": [
+        "NSR:Quay:93903",
+        null,
+        "NSR:Quay:95878",
+        "NSR:Quay:91634",
+        "NSR:Quay:95087",
+        "NSR:Quay:95714",
+        "NSR:Quay:91541",
+        "NSR:Quay:96039",
+        "NSR:Quay:89395",
+        "NSR:Quay:90848"
+      ]
+    },
+    "20|Malmvegen snuplass|Lunheim vest|Kraftforsyninga|Fredrik Langes gate|Universitetssykehuset Nord-Norge|Utsikten|Skattøra Borettslag": {
+      "direction": "inbound",
+      "destination": "Skattøra via sentrum",
+      "quays": [
+        "NSR:Quay:93604",
+        "NSR:Quay:93293",
+        "NSR:Quay:91304",
+        "NSR:Quay:95300",
+        "NSR:Quay:89251",
+        "NSR:Quay:89395",
+        "NSR:Quay:90848"
+      ]
+    },
+    "40|Wi-To|Stalheim|Giæverbukta bussterminal|Skognesvegen|Kvaløysletta terminal|Smørblomstvegen": {
+      "direction": "outbound",
+      "destination": "Slettaelva",
+      "quays": [
+        "NSR:Quay:95305",
+        "NSR:Quay:92312",
+        "NSR:Quay:95715",
+        "NSR:Quay:91966",
+        "NSR:Quay:91634",
+        "NSR:Quay:91626"
+      ]
+    },
+    "40|Smørblomstvegen|Kvaløysletta terminal|Skognesvegen|Giæverbukta bussterminal|Stalheim|Wi-To|Bankgata|NRK|Alfheim|Wi-To": {
+      "direction": "inbound",
+      "destination": "Sentrum",
+      "quays": [
+        "NSR:Quay:91626",
+        "NSR:Quay:91635",
+        "NSR:Quay:91967",
+        "NSR:Quay:95714",
+        "NSR:Quay:92311",
+        "NSR:Quay:90421",
+        "NSR:Quay:90611",
+        null,
+        "NSR:Quay:94323",
+        "NSR:Quay:90421"
+      ]
+    },
+    "21|Tromsø Prostneset|Templarheimen|Universitetssykehuset Nord-Norge|Forskningsparken": {
+      "direction": "outbound",
+      "destination": "UiT – UNN",
+      "quays": [
+        "NSR:Quay:101984",
+        "NSR:Quay:96030",
+        "NSR:Quay:89251",
+        "NSR:Quay:95180"
+      ]
+    }
+  },
+  "extra_demo_stops": {
+    "90000003/28/1010": [
+      [
+        "Forsvarsmuseet",
+        "NSR:Quay:95202",
+        60
+      ],
+      [
+        "Durmålselva",
+        "NSR:Quay:96594",
+        90
+      ]
+    ]
+  },
+  "quays": {
+    "NSR:Quay:101984": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:101984",
+          "latitude": 69.646934,
+          "longitude": 18.959511,
+          "quay_version": "12",
+          "quay_validity": {
+            "valid_from": "2021-12-17T15:51:30+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52273",
+          "validity_basis": "parent-site",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-12-17T15:51:31.479",
+          "stop_place_version": "17",
+          "stop_place_validity": {
+            "valid_from": "2021-12-17T15:51:30+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:108762": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:108762",
+          "latitude": 69.655849,
+          "longitude": 18.964028,
+          "quay_version": "1",
+          "quay_validity": {
+            "valid_from": "2023-12-15T10:51:47.632000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52957",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2023-12-15T10:51:47.632",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2023-12-15T10:51:47.632000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88346": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88346",
+          "latitude": 69.631402,
+          "longitude": 18.921531,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:55:20+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52003",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:55:33.652",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:55:20+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88347": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88347",
+          "latitude": 69.631437,
+          "longitude": 18.921271,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:55:20+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52003",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:55:33.652",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:55:20+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88352": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88352",
+          "latitude": 69.703713,
+          "longitude": 18.979796,
+          "quay_version": "6",
+          "quay_validity": {
+            "valid_from": "2020-01-30T14:36:26+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52005",
+          "validity_basis": "parent-site",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-30T14:36:11.018",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2020-01-30T14:36:26+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88357": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88357",
+          "latitude": 69.703196,
+          "longitude": 18.980655,
+          "quay_version": "6",
+          "quay_validity": {
+            "valid_from": "2020-01-30T14:36:26+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52008",
+          "validity_basis": "parent-site",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-30T14:36:32.389",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2020-01-30T14:36:26+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88429": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88429",
+          "latitude": 69.64815,
+          "longitude": 18.959388,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2021-02-10T11:47:41+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52046",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-02-10T11:47:53.754",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2021-02-10T11:47:41+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88527": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88527",
+          "latitude": 69.650754,
+          "longitude": 18.958492,
+          "quay_version": "7",
+          "quay_validity": {
+            "valid_from": "2022-01-13T10:32:44+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52099",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2022-01-13T10:32:45.836",
+          "stop_place_version": "7",
+          "stop_place_validity": {
+            "valid_from": "2022-01-13T10:32:44+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88531": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88531",
+          "latitude": 69.657914,
+          "longitude": 18.966632,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:27:57+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52101",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:28:05.677",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:27:57+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88758": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88758",
+          "latitude": 69.672066,
+          "longitude": 18.974065,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:55:47+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52220",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:55:49.113",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:55:47+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88813": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88813",
+          "latitude": 69.651862,
+          "longitude": 18.960045,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2021-12-17T15:59:53.074000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52250",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-12-17T15:59:14.976",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2021-12-17T15:59:53.074000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88923": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88923",
+          "latitude": 69.655594,
+          "longitude": 18.943243,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-29T15:41:34+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52315",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-29T15:41:38.444",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-29T15:41:34+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:88924": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:88924",
+          "latitude": 69.655576,
+          "longitude": 18.943675,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-29T15:41:34+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52315",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-29T15:41:38.444",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-29T15:41:34+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89251": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89251",
+          "latitude": 69.683803,
+          "longitude": 18.981315,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-02-04T16:59:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52482",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T17:00:08.853",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T16:59:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89253": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89253",
+          "latitude": 69.683617,
+          "longitude": 18.980419,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-02-04T16:59:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52482",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T17:00:08.853",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T16:59:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89268": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89268",
+          "latitude": 69.679178,
+          "longitude": 18.970259,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-04T14:37:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52491",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T14:37:46.183",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T14:37:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89269": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89269",
+          "latitude": 69.679129,
+          "longitude": 18.970717,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-04T14:37:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52491",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T14:37:46.183",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T14:37:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89395": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89395",
+          "latitude": 69.692746,
+          "longitude": 19.002241,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-04T17:18:23+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52558",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T17:18:29.011",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T17:18:23+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:89397": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:89397",
+          "latitude": 69.69319,
+          "longitude": 19.001812,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-04T17:18:23+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52558",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-04T17:18:29.011",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-04T17:18:23+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90149": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90149",
+          "latitude": 69.656012,
+          "longitude": 18.964148,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2023-12-15T10:51:47.632000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52957",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2023-12-15T10:51:47.631",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2023-12-15T10:51:47.632000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90421": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90421",
+          "latitude": 69.649528,
+          "longitude": 18.956357,
+          "quay_version": "6",
+          "quay_validity": {
+            "valid_from": "2026-09-08T12:09:50.597000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53103",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-09-08T12:09:50.597",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2026-09-08T12:09:50.597000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90424": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90424",
+          "latitude": 69.666894,
+          "longitude": 18.930532,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T13:54:01+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53105",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T13:54:05.899",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T13:54:01+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90590": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90590",
+          "latitude": 69.650847,
+          "longitude": 18.958926,
+          "quay_version": "15",
+          "quay_validity": {
+            "valid_from": "2022-01-13T10:32:44+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:52099",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2022-01-13T10:32:45.836",
+          "stop_place_version": "7",
+          "stop_place_validity": {
+            "valid_from": "2022-01-13T10:32:44+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90611": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90611",
+          "latitude": 69.648481,
+          "longitude": 18.958784,
+          "quay_version": "9",
+          "quay_validity": {
+            "valid_from": "2021-12-17T15:53:05+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53207",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-12-17T15:53:07.24",
+          "stop_place_version": "9",
+          "stop_place_validity": {
+            "valid_from": "2021-12-17T15:53:05+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90847": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90847",
+          "latitude": 69.698705,
+          "longitude": 19.009818,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-30T14:55:28+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53331",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-30T14:55:31.649",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-30T14:55:28+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:90848": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:90848",
+          "latitude": 69.699293,
+          "longitude": 19.009427,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-30T14:55:28+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53331",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-30T14:55:31.649",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-30T14:55:28+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91057": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91057",
+          "latitude": 69.653723,
+          "longitude": 18.963129,
+          "quay_version": "10",
+          "quay_validity": {
+            "valid_from": "2026-02-11T14:47:07.489000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53442",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T14:47:07.489",
+          "stop_place_version": "10",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T14:47:07.489000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91058": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91058",
+          "latitude": 69.653371,
+          "longitude": 18.962161,
+          "quay_version": "10",
+          "quay_validity": {
+            "valid_from": "2026-02-11T14:47:07.489000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53442",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T14:47:07.488",
+          "stop_place_version": "10",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T14:47:07.489000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91304": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91304",
+          "latitude": 69.654551,
+          "longitude": 19.011873,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:45:39+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53573",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:45:43.65",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:45:39+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91305": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91305",
+          "latitude": 69.654669,
+          "longitude": 19.012299,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:45:39+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53573",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:45:43.65",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:45:39+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91450": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91450",
+          "latitude": 69.679791,
+          "longitude": 19.069264,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-20T15:55:00+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53651",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-20T15:55:05.203",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-20T15:55:00+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91451": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91451",
+          "latitude": 69.679786,
+          "longitude": 19.068999,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-20T15:55:00+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53651",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-20T15:55:05.203",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-20T15:55:00+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91541": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91541",
+          "latitude": 69.666794,
+          "longitude": 18.96896,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:57:57+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53697",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:58:00.303",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:57:57+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91542": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91542",
+          "latitude": 69.666347,
+          "longitude": 18.968349,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:57:57+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53697",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:58:00.303",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:57:57+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91626": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91626",
+          "latitude": 69.700547,
+          "longitude": 18.883516,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-13T22:37:23+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53743",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-13T22:37:25.425",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-13T22:37:23+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91632": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91632",
+          "latitude": 69.695623,
+          "longitude": 18.88196,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53746",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-11-19T13:01:48.413",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91634": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91634",
+          "latitude": 69.696063,
+          "longitude": 18.882945,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53746",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-11-19T13:01:48.413",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91635": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91635",
+          "latitude": 69.695991,
+          "longitude": 18.883465,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53746",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-11-19T13:01:48.413",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-11-19T13:01:39+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91682": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91682",
+          "latitude": 69.637576,
+          "longitude": 18.9341,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:58:35+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53771",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:58:40.109",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:58:35+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91683": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91683",
+          "latitude": 69.637826,
+          "longitude": 18.934819,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:58:35+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53771",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:58:40.109",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:58:35+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91832": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91832",
+          "latitude": 69.662056,
+          "longitude": 18.950104,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-11T16:37:30+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53852",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-11T16:37:32.573",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-11T16:37:30+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91887": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91887",
+          "latitude": 69.608122,
+          "longitude": 18.939676,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:23:15+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53880",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:23:19.905",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:23:15+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91888": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91888",
+          "latitude": 69.608082,
+          "longitude": 18.93893,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:23:15+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53880",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:23:19.905",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:23:15+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91966": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91966",
+          "latitude": 69.68292,
+          "longitude": 18.90509,
+          "quay_version": "6",
+          "quay_validity": {
+            "valid_from": "2024-12-10T17:27:18.700000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53920",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2024-12-10T17:27:18.699",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2024-12-10T17:27:18.700000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:91967": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:91967",
+          "latitude": 69.68283,
+          "longitude": 18.90407,
+          "quay_version": "6",
+          "quay_validity": {
+            "valid_from": "2024-12-10T17:27:18.700000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53920",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2024-12-10T17:27:18.698",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2024-12-10T17:27:18.700000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:92101": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:92101",
+          "latitude": 69.634792,
+          "longitude": 18.927842,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:57:31+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53991",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:57:36.616",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:57:31+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:92102": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:92102",
+          "latitude": 69.634617,
+          "longitude": 18.927952,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:57:31+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53991",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:57:36.616",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:57:31+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:92206": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:92206",
+          "latitude": 69.638747,
+          "longitude": 18.901755,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:13:09+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54045",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:13:20.089",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:13:09+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:92311": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:92311",
+          "latitude": 69.657669,
+          "longitude": 18.930143,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T13:50:06+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54103",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T13:50:10.339",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T13:50:06+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:92312": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:92312",
+          "latitude": 69.65787,
+          "longitude": 18.930412,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T13:50:06+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54103",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T13:50:10.339",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T13:50:06+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93252": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93252",
+          "latitude": 69.640799,
+          "longitude": 18.939891,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2023-05-12T16:46:23.205000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54599",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2023-05-12T16:46:23.204",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2023-05-12T16:46:23.205000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93289": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93289",
+          "latitude": 69.672301,
+          "longitude": 19.041171,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-20T16:11:49+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54618",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-20T16:11:54.547",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-20T16:11:49+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93292": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93292",
+          "latitude": 69.673912,
+          "longitude": 19.041619,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-20T16:00:03+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54620",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-20T16:00:05.931",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-20T16:00:03+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93293": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93293",
+          "latitude": 69.673847,
+          "longitude": 19.040975,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-20T16:00:03+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54620",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-20T16:00:05.931",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-20T16:00:03+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93434": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93434",
+          "latitude": 69.6596,
+          "longitude": 18.967617,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-12T15:48:08+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54694",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-12T15:48:10.331",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-12T15:48:08+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93435": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93435",
+          "latitude": 69.660495,
+          "longitude": 18.966884,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-12T15:48:08+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54694",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-12T15:48:10.331",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-12T15:48:08+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93604": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93604",
+          "latitude": 69.678721,
+          "longitude": 19.081433,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2025-11-07T15:21:41.092000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54782",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2025-11-07T15:21:41.085",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2025-11-07T15:21:41.092000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93683": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93683",
+          "latitude": 69.630137,
+          "longitude": 18.915375,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:05:15+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54823",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:05:21.336",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:05:15+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93684": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93684",
+          "latitude": 69.630448,
+          "longitude": 18.914713,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:05:15+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54823",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:05:21.336",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:05:15+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:93903": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:93903",
+          "latitude": 69.679204,
+          "longitude": 18.746074,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-13T22:46:00+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:54939",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-13T22:46:03.458",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-13T22:46:00+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94033": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94033",
+          "latitude": 69.659551,
+          "longitude": 18.949201,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-29T15:45:56+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55010",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-29T15:46:01.678",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-29T15:45:56+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94204": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94204",
+          "latitude": 69.633398,
+          "longitude": 18.909498,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:11:10+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55101",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:11:16.431",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:11:10+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94206": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94206",
+          "latitude": 69.632719,
+          "longitude": 18.910443,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:11:10+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55101",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:11:16.431",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:11:10+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94323": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94323",
+          "latitude": 69.647462,
+          "longitude": 18.937176,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T13:40:34+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55165",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T13:40:36.162",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T13:40:34+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94483": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94483",
+          "latitude": 69.662695,
+          "longitude": 18.965929,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:31:32+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55252",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:31:35.465",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:31:32+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94485": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94485",
+          "latitude": 69.66259,
+          "longitude": 18.966254,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:31:32+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55252",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:31:35.465",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:31:32+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94504": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94504",
+          "latitude": 69.644538,
+          "longitude": 18.905964,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:39:07+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55262",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:39:38.073",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:39:07+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:94869": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:94869",
+          "latitude": 69.647198,
+          "longitude": 18.953044,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T17:11:23+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55454",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T17:11:27.699",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T17:11:23+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95087": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95087",
+          "latitude": 69.679591,
+          "longitude": 18.904665,
+          "quay_version": "10",
+          "quay_validity": {
+            "valid_from": "2021-09-20T14:10:16+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55570",
+          "validity_basis": "parent-site",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-09-20T14:10:19.211",
+          "stop_place_version": "10",
+          "stop_place_validity": {
+            "valid_from": "2021-09-20T14:10:16+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95088": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95088",
+          "latitude": 69.6798,
+          "longitude": 18.905151,
+          "quay_version": "10",
+          "quay_validity": {
+            "valid_from": "2021-09-20T14:10:16+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55570",
+          "validity_basis": "parent-site",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2021-09-20T14:10:19.211",
+          "stop_place_version": "10",
+          "stop_place_validity": {
+            "valid_from": "2021-09-20T14:10:16+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95112": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95112",
+          "latitude": 69.63489,
+          "longitude": 18.906033,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:11:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55583",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:11:42.249",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:11:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95113": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95113",
+          "latitude": 69.6343,
+          "longitude": 18.906548,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-27T16:11:38+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55583",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-27T16:11:42.249",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-27T16:11:38+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95180": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95180",
+          "latitude": 69.682025,
+          "longitude": 18.986848,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:53:43+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55620",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:53:46.142",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:53:43+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95202": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95202",
+          "latitude": 69.610779,
+          "longitude": 18.94043,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:23:41+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55631",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:23:45.308",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:23:41+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95270": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95270",
+          "latitude": 69.632657,
+          "longitude": 18.924594,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:56:24+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55668",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:56:29.427",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:56:24+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95271": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95271",
+          "latitude": 69.633086,
+          "longitude": 18.925195,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T11:56:24+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55668",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T11:56:29.427",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T11:56:24+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95300": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95300",
+          "latitude": 69.649604,
+          "longitude": 18.956287,
+          "quay_version": "30",
+          "quay_validity": {
+            "valid_from": "2026-09-08T11:31:02.403000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55683",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-09-08T11:31:02.399",
+          "stop_place_version": "30",
+          "stop_place_validity": {
+            "valid_from": "2026-09-08T11:31:02.403000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95303": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95303",
+          "latitude": 69.649365,
+          "longitude": 18.959752,
+          "quay_version": "20",
+          "quay_validity": {
+            "valid_from": "2022-03-28T16:57:29+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:61828",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2022-03-28T16:57:31.158",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2022-03-28T16:57:29+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95305": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95305",
+          "latitude": 69.649729,
+          "longitude": 18.955077,
+          "quay_version": "17",
+          "quay_validity": {
+            "valid_from": "2026-09-08T12:09:50.597000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:53103",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-09-08T12:09:50.596",
+          "stop_place_version": "6",
+          "stop_place_validity": {
+            "valid_from": "2026-09-08T12:09:50.597000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95538": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95538",
+          "latitude": 69.64701,
+          "longitude": 18.954358,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-01-28T17:12:57+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55810",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-01-28T17:13:01.167",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-01-28T17:12:57+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95548": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95548",
+          "latitude": 69.669949,
+          "longitude": 18.972238,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:57:01+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55816",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:57:06.382",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:57:01+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95550": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95550",
+          "latitude": 69.669373,
+          "longitude": 18.971213,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:57:01+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55816",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:57:06.382",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:57:01+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95713": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95713",
+          "latitude": 69.67295,
+          "longitude": 18.918275,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55902",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T18:10:59.042",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95714": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95714",
+          "latitude": 69.672485,
+          "longitude": 18.918599,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55902",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T18:10:59.04",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95715": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95715",
+          "latitude": 69.673497,
+          "longitude": 18.918516,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55902",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T18:10:59.041",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95718": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95718",
+          "latitude": 69.672992,
+          "longitude": 18.918857,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55902",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-02-11T18:10:59.041",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-02-11T18:10:59.045000+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95786": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95786",
+          "latitude": 69.674397,
+          "longitude": 18.976599,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:55:11+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55936",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:55:15.357",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:55:11+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95787": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95787",
+          "latitude": 69.67395,
+          "longitude": 18.976876,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-05T16:55:11+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55936",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-05T16:55:15.356",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-05T16:55:11+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95877": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95877",
+          "latitude": 69.686434,
+          "longitude": 18.835405,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-13T22:45:12+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55987",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-13T22:45:14.837",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-13T22:45:12+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:95878": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:95878",
+          "latitude": 69.686271,
+          "longitude": 18.834751,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-13T22:45:12+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:55987",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-13T22:45:14.838",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-13T22:45:12+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96029": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96029",
+          "latitude": 69.675012,
+          "longitude": 18.964049,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:14:40+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56068",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:14:49.918",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:14:40+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96030": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96030",
+          "latitude": 69.67547,
+          "longitude": 18.964315,
+          "quay_version": "4",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:14:40+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56068",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:14:49.918",
+          "stop_place_version": "4",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:14:40+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96039": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96039",
+          "latitude": 69.678411,
+          "longitude": 18.98246,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:16:17+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56073",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:16:26.87",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:16:17+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96040": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96040",
+          "latitude": 69.678479,
+          "longitude": 18.981838,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-02-06T16:16:17+01:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56073",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-02-06T16:16:26.87",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-02-06T16:16:17+01:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96142": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96142",
+          "latitude": 69.67936,
+          "longitude": 18.958835,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2022-05-30T14:36:06+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56126",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2022-05-30T14:36:07.638",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2022-05-30T14:36:06+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96143": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96143",
+          "latitude": 69.679439,
+          "longitude": 18.95891,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2022-05-30T14:36:06+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56126",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2022-05-30T14:36:07.638",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2022-05-30T14:36:06+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:96594": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:96594",
+          "latitude": 69.613084,
+          "longitude": 18.941391,
+          "quay_version": "2",
+          "quay_validity": {
+            "valid_from": "2017-06-19T22:46:42.919000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56367",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2017-06-19T22:46:43.021",
+          "stop_place_version": "2",
+          "stop_place_validity": {
+            "valid_from": "2017-06-19T22:46:42.919000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97040": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97040",
+          "latitude": 69.644993,
+          "longitude": 18.948906,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-10-13T11:20:23.676000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56601",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-10-13T11:20:23.675",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-10-13T11:20:23.676000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97041": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97041",
+          "latitude": 69.644981,
+          "longitude": 18.948396,
+          "quay_version": "8",
+          "quay_validity": {
+            "valid_from": "2026-10-13T11:20:23.676000+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56601",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2026-10-13T11:20:23.675",
+          "stop_place_version": "8",
+          "stop_place_validity": {
+            "valid_from": "2026-10-13T11:20:23.676000+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97078": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97078",
+          "latitude": 69.639637,
+          "longitude": 18.972187,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:34:17+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56620",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:34:22.045",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:34:17+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97079": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97079",
+          "latitude": 69.639949,
+          "longitude": 18.973265,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:34:17+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56620",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:34:22.045",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:34:17+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97158": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97158",
+          "latitude": 69.634565,
+          "longitude": 18.963274,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:30:01+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56663",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:30:06.432",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:30:01+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    },
+    "NSR:Quay:97159": {
+      "versions": [
+        {
+          "crs": "WGS84",
+          "quality": "qualified",
+          "quay_id": "NSR:Quay:97159",
+          "latitude": 69.635141,
+          "longitude": 18.964747,
+          "quay_version": "3",
+          "quay_validity": {
+            "valid_from": "2020-10-15T23:30:01+02:00",
+            "valid_until": null
+          },
+          "stop_place_id": "NSR:StopPlace:56663",
+          "validity_basis": "containing-stop-place",
+          "coordinate_kind": "Quay",
+          "mapping_revision": "nsr-future-1795777318593107-c3dd37e14250062768f52c155ba850e7ff89551f92cef5e56f1c64569664aeb2-v2",
+          "source_updated_at": "2020-10-15T23:30:06.432",
+          "stop_place_version": "3",
+          "stop_place_validity": {
+            "valid_from": "2020-10-15T23:30:01+02:00",
+            "valid_until": null
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,7 @@
 # Fasit til skifteksemplene
 
+**Testskift A–E** er fiktive import- og valideringsprøver. De har ingen tilhørende avganger for rutebasert kjørevisning. Se [fasiten for Testskift A–E](Fasit-testskift.json).
+
 Fasit for de ni anonymiserte PDF-ene i denne mappen, totalt 13 sider. Eksempel 1–7 ble gjennomgått 20. oktober 2026; eksempel 8–9 ble lagt til under testing av story 10.1 og gjennomgått 21. oktober 2026. Alle sidene er kontrollert med tekstlesing og visuell kontroll. Tabellenes aktiviteter er transkribert fra PDF-ene, uavhengig av en importimplementasjon. Fasiten dokumenterer forventet innhold; den dokumenterer ikke at applikasjonen har bestått importtestene.
 
 Se [LES-MEG.txt](LES-MEG.txt) for anonymisering og begrensninger. Dette er bearbeidede historiske skift med fiktive datoer, ikke gjeldende arbeidsplaner.
@@ -331,3 +333,34 @@ Sammenlign først skiftidentitet, datoer og hodeverdier. Kontroller deretter hve
 | 9 | 8 | Ny under testing av 10.1; Fadder/Instruktør uten turer; tre kaffepauser |
 
 Totalt **144 eksplisitte aktivitetsrader** for eksempel 1–9 (113 i det opprinnelige settet 1–7 og 31 i tillegget 8–9), uten skifthoder, vognoppføringer, mellomliggende holdeplasser eller den forklarte betalte fritiden i eksempel 5. Bevaring av disse opplysningene er forventninger til importen; faktisk resultat og eventuell klassifisering som fullstendig/delvis/ikke støttet må registreres når importen prøves.
+
+## Lokalt rutegrunnlag for faglærer
+
+Kommandoen i [hovedoppskriften](../README.md#faglærerprøve-med-eksempel-3) bygger et eget datert januargrunnlag fra de ni versjonerte PDF-ene og [stoppkoblingene](Rutegrunnlag-2030.json). Den bruker PDF-ens linje, turnummer, endepunkter, rekkefølge og klokkeslett for alle oppgitte mellomstopp. Driftstider etter midnatt i Eksempel 4 havner på neste kalenderdag innenfor skiftets opprinnelige driftsdato. Eksempel 8 har turer som passerer Wi-To og så kommer tilbake. Siste forekomst med PDF-ens sluttid avslutter delstrekningen. Pilotbilposten og tomkjøringen med pilotbil beholdes. Eksempel 9 inneholder åtte aktiviteter og ingen passasjerturer.
+
+De lokale retningsetikettene og destinasjonene følger den beskrevne delstrekningen, sammenholdt med offentlige rutedata for korridoren. Entur NeTEx-generasjon `1795733985884096` og NSR-generasjon `1795777318593107` støtter navngitte og identifiserte plattformer i øvingsgrunnlaget. Der eldre traséer avviker, går PDF-ens historiske stopprekkefølge foran. Linje 22 til Skognesvegen og linje 413 mot Tromstun er også kontrollert mot Svippers publiserte historiske rutetabeller. Januar 2030 er anonymisert lokal øvingsdato. [Entur åpne rutedata](https://developer.entur.org/stops-and-timetable-data/) · [NSR-plattformarkivet](https://storage.googleapis.com/marduk-production/tiamat/CurrentAndFuture_latest.zip?generation=1795777318593107) · [Svipper 22](https://svipper.no/regtopp/api/route/download/pdf/22_200626.pdf) · [Svipper 413](https://svipper.no/regtopp/api/route/download/pdf/413_180825.pdf)
+
+I Eksempel 3 tur 1010 er Forsvarsmuseet og Durmålselva lagt inn mellom Solligården og Reinen skole for GPS-demonstrasjonen. Stoppene og plattformene følger den verifiserte traseen for linje 28. Klokkeslettene for de to ekstra stoppene er lokale demoanslag. De tre første plattformene er Solligården `NSR:Quay:91887`, Forsvarsmuseet `NSR:Quay:95202` og Durmålselva `NSR:Quay:96594`.
+
+Følgende plattformvalg stod åpne ved bygging av grunnlaget. Stoppradene og klokkeslettene fra PDF er med.
+
+| Linje | Stopp uten sikker plattformkobling |
+| --- | --- |
+| 20 | Malmvegen snuplass mot Kroken |
+| 22 | Malmvegen snuplass, Krokensenteret |
+| 30 | The Arctic University i begge retninger |
+| 40 | NRK på rundturen tilbake til Wi-To |
+| 42 og X43 | Storelv snuplass |
+| 413 | Olavsvern, Sandvik kryss, Tromsøsvingen, Solligården, Reinen skole, Pyramiden, Skipper Arnesens veg |
+
+| Eksempel | Forventet | Faktisk etter lokal lasting |
+| --- | ---: | ---: |
+| 1 | 15 | 15 |
+| 2 | 8 | 8 |
+| 3 | 2 | 2 |
+| 4 | 5 | 5 |
+| 5 | 1 | 1 |
+| 6 | 6 | 6 |
+| 7 | 9 | 9 |
+| 8 | 11 | 11 |
+| 9 | 0 | 0 |

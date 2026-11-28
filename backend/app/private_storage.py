@@ -57,6 +57,7 @@ def cleanup():
                 conn.execute("DELETE FROM notice_creation_admissions WHERE owner=%s AND (expires_at <= clock_timestamp())", (account['id'],))
                 conn.execute("DELETE FROM drafts WHERE owner=%s AND (expires_at <= clock_timestamp())", (account['id'],))
                 conn.execute("DELETE FROM workdays WHERE owner=%s AND (expires_at <= clock_timestamp())", (account['id'],))
+                conn.execute("DELETE FROM private_test_trips WHERE owner=%s AND expires_at <= clock_timestamp()", (account['id'],))
                 conn.execute("DELETE FROM workday_operations WHERE owner=%s AND (expires_at <= clock_timestamp() OR (workday_id IS NULL AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.id=workday_operations.draft_id)))", (account['id'],))
                 conn.execute("DELETE FROM draft_operations WHERE owner=%s AND (expires_at <= clock_timestamp())", (account['id'],))
                 conn.execute("DELETE FROM draft_deletions WHERE owner=%s AND (expires_at <= clock_timestamp())", (account['id'],))

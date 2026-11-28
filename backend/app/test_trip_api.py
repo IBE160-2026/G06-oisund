@@ -1,0 +1,172 @@
+"""Owner-scoped untimed driving on the published field catalogue."""
+
+from datetime import date, timedelta
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import Field
+from psycopg.types.json import Jsonb
+
+from . import draft_storage, position_coordinates, quay_catalogue, route_catalogue
+from .draft_domain import StrictModel
+from .driving_notice_api import project_notices
+from .private_storage import database
+from .route_reference_api import JourneyId, LineCode, SourceDigest
+from .route_reference_storage import now_for
+
+router = APIRouter()
+
+FIELD_DAYS = """
+WITH published AS (
+    SELECT * FROM public_route_days WHERE provenance->>'manifest_revision'='tromso-city'
+), field_days AS (
+    SELECT * FROM published WHERE service_date >= (SELECT max(service_date)-13 FROM published)
+)
+"""
+
+
+class Start(StrictModel):
+    id: UUID
+    service_date: date
+    line_code: str = Field(max_length=3)
+    journey_id: JourneyId
+    source_sha256: SourceDigest
+    position: int = Field(ge=1, le=250, strict=True)
+
+
+class Progress(StrictModel):
+    id: UUID
+    position: int = Field(ge=1, le=250, strict=True)
+
+
+class Finish(StrictModel):
+    id: UUID
+
+
+def calls_for(conn, identifier, reference):
+    data = quay_catalogue.load_for_reference(conn, reference)
+    return position_coordinates.view(reference, identifier, data)['calls']
+
+
+def reference_for(conn, identifier, code, day, journey_id, digest):
+    row = conn.execute(FIELD_DAYS + """
+        SELECT provenance, journeys->%s AS journey FROM field_days
+        WHERE line_code=%s AND service_date=%s AND provenance->>'sha256'=%s
+        """, (journey_id, code, day, digest)).fetchone()
+    if not row or not row['journey']:
+        raise HTTPException(409, 'Feltkatalogen er endret. Velg traseen på nytt.')
+    journey, provenance = row['journey'], row['provenance']
+    return {**journey, 'activity_id': str(identifier), 'decision_revision': 1,
+            'status': 'compatible', 'start_position': 1, 'end_position': len(journey['calls']),
+            'provenance': provenance, 'position_coordinate_revision': provenance.get('nsr_revision')}
+
+
+@router.get('/test-trip/lines')
+def lines(request: Request):
+    with database() as conn:
+        draft_storage.authorized(conn, request)
+        rows = conn.execute(FIELD_DAYS + 'SELECT DISTINCT line_code FROM field_days').fetchall()
+        found = {row['line_code'] for row in rows}
+        return {'lines': [line for line in route_catalogue.CODES if line in found]}
+
+
+@router.get('/test-trip/variants')
+def variants(line_code: LineCode, request: Request):
+    with database() as conn:
+        draft_storage.authorized(conn, request)
+        rows = conn.execute(FIELD_DAYS + """
+            SELECT DISTINCT ON (j.value->>'pattern_id', j.value->>'pattern_version')
+                   service_date, provenance->>'sha256' AS digest, j.value AS journey
+            FROM field_days CROSS JOIN LATERAL jsonb_each(journeys) j
+            WHERE line_code=%s
+            ORDER BY j.value->>'pattern_id', j.value->>'pattern_version', service_date DESC, j.key
+            """, (line_code,)).fetchall()
+        unique = {}
+        for row in rows:
+            journey = row['journey']
+            calls = journey['calls']
+            sequence = tuple((call['quay_id'] or call['scheduled_stop_point_id'], call['name']) for call in calls)
+            key = journey['direction'], sequence
+            if key not in unique:
+                unique[key] = {'service_date': row['service_date'], 'source_sha256': row['digest'],
+                               'journey_id': journey['journey_id'], 'pattern_id': journey['pattern_id'],
+                               'direction': journey['direction'], 'destination': journey['headsign'],
+                               'stops': [call['name'] for call in calls]}
+        return {'variants': sorted(unique.values(), key=lambda row: (row['direction'], row['destination'], row['stops']))}
+
+
+def current(conn, owner):
+    return conn.execute('SELECT * FROM private_test_trips WHERE owner=%s AND expires_at>clock_timestamp()',
+                        (owner,)).fetchone()
+
+
+def presentation(conn, row):
+    if not row:
+        return {'trip': None}
+    reference = row['reference']
+    return {'trip': {key: row[key] for key in ('id', 'line_code', 'position', 'progress_at', 'expires_at')} |
+            {key: reference[key] for key in ('direction', 'headsign')}
+            | {'calls': calls_for(conn, row['id'], reference)}}
+
+
+@router.get('/test-trip')
+def read(request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        return presentation(conn, current(conn, owner))
+
+
+@router.post('/test-trip')
+def start(body: Start, request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        existing = current(conn, owner)
+        if existing:
+            if existing['id'] != body.id:
+                raise HTTPException(409, 'En testtur er allerede aktiv. Åpne den fra Dagen din.')
+            return presentation(conn, existing)
+        reference = reference_for(conn, body.id, body.line_code, body.service_date, body.journey_id, body.source_sha256)
+        if not 1 <= body.position <= reference['end_position']:
+            raise HTTPException(422, 'Velg et startstopp i traseen.')
+        now = now_for(conn)
+        row = conn.execute("""
+            INSERT INTO private_test_trips VALUES (%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(owner) DO UPDATE SET id=EXCLUDED.id, line_code=EXCLUDED.line_code, reference=EXCLUDED.reference,
+                position=EXCLUDED.position, progress_at=EXCLUDED.progress_at, expires_at=EXCLUDED.expires_at RETURNING *
+            """, (owner, body.id, body.line_code, Jsonb(reference), body.position, now, now+timedelta(days=7))).fetchone()
+        return presentation(conn, row)
+
+
+@router.post('/test-trip/progress')
+def progress(body: Progress, request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        row = current(conn, owner)
+        if not row or row['id'] != body.id:
+            draft_storage.deny()
+        if body.position > row['reference']['end_position']:
+            raise HTTPException(422, 'Holdeplassen finnes ikke i testturen.')
+        if body.position > row['position']:
+            conn.execute('UPDATE private_test_trips SET position=%s, progress_at=clock_timestamp() WHERE owner=%s',
+                         (body.position, owner))
+        return {'id': body.id, 'position': max(body.position, row['position'])}
+
+
+@router.post('/test-trip/finish')
+def finish(body: Finish, request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        conn.execute('DELETE FROM private_test_trips WHERE owner=%s AND id=%s', (owner, body.id))
+        return presentation(conn, current(conn, owner))
+
+
+@router.get('/test-trip/{identifier}/notices')
+def driving_notices(identifier: UUID, request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        row = current(conn, owner)
+        if not row or row['id'] != identifier:
+            draft_storage.deny()
+        route = row['reference']
+        result = project_notices(conn, owner, {'type': 'trip', 'line': row['line_code']}, route)
+        return {'workday_id': identifier, 'activity_id': identifier, **result}
