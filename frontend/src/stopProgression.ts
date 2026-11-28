@@ -155,7 +155,10 @@ export class StopProgression {
       && approach.every((sample, index) => index === 0
         || distanceMetres(target, sample) <= distanceMetres(target, approach[index - 1]) + sample.accuracyM);
     if (!supported) {
-      this.state = { ...this.state, reason: 'tracking' };
+      const reestablished = approach.length >= 3 && (distanceMetres(current, fix) + fix.accuracyM <= ENTER_RADIUS_M
+        || approach.every((sample, index) => index === 0
+          || distanceMetres(target, sample) <= distanceMetres(target, approach[index - 1]) + sample.accuracyM));
+      this.state = { ...this.state, reason: 'tracking', stale: this.state.stale && !reestablished };
       return null;
     }
     const advanced: StopAssertion = { occurrenceId: next.occurrence_id, basis: 'gps', evidenceAt: fix.acquiredAt };

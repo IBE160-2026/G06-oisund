@@ -47,10 +47,11 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
     const unwatch = source.subscribe('stops', {
       state(live, subscribed) {
         clearTimeout(retry);
-        if (!subscribed || ['invalid', 'timeout', 'gap', 'clock', 'unavailable', 'denied'].includes(live.reason)) {
+        const disrupted = ['invalid', 'timeout', 'gap', 'clock', 'unavailable', 'denied'].includes(live.reason);
+        if (disrupted || (!subscribed && generation.current !== undefined)) {
           engine.current?.interrupt();
           generation.current = undefined;
-          if (['invalid', 'timeout', 'gap', 'clock', 'unavailable', 'denied'].includes(live.reason)) remember();
+          remember();
         }
         if (!subscribed) {
           if (['gap', 'clock', 'timeout', 'unavailable'].includes(live.reason)) retry = setTimeout(resume, 3000);
