@@ -115,6 +115,11 @@ export function PrivateTestTrip({request, mutation, enabled}: {request: Request;
   const [variants, setVariants] = useState<Variant[]>([]);
   const [choice, setChoice] = useState('');
   const selected = variants.find(variant => routeKey(variant) === choice);
+  // The catalogue ranks variants by the number of dated departures.
+  const variantGroups = [
+    { label: 'Hovedtraséer', items: variants.slice(0, 2) },
+    { label: 'Alternative traséer', items: variants.slice(2) },
+  ];
   const [position, setPosition] = useState(1);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -212,9 +217,12 @@ export function PrivateTestTrip({request, mutation, enabled}: {request: Request;
           setChoice(event.target.value); setPosition(1);
         }}>
           <option value="">{variants.length ? 'Velg retning og trasé' : 'Henter traseer …'}</option>
-          {variants.map((variant, index) => <option value={routeKey(variant)} key={routeKey(variant)}>
-            {direction(variant.direction)} · {variant.stops[0]} → {variant.stops.at(-1)} · {variant.stops.length} stopp · {variant.destination} · variant {index + 1}
-          </option>)}
+          {variantGroups.map(({ label, items }) => items.length > 0 && <optgroup key={label} label={label}>
+            {items.map((variant, index) => <option value={routeKey(variant)} key={routeKey(variant)}>
+              {direction(variant.direction)} · {variant.stops[0]} → {variant.stops.at(-1)} · {variant.stops.length} stopp · {variant.destination}
+              {label === 'Alternative traséer' && ' · alternativ ' + (index + 1)}
+            </option>)}
+          </optgroup>)}
         </select></label>}
         {selected && <>
           <label>Startstopp<select value={position} disabled={busy} onChange={event => setPosition(Number(event.target.value))}>

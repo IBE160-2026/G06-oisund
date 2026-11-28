@@ -70,29 +70,39 @@ def lines(request: Request):
         return {'lines': [line for line in route_catalogue.CODES if line in found]}
 
 
+def ranked_variants(conn, line_code):
+    rows = conn.execute(FIELD_DAYS + """,
+        departures AS (
+            SELECT service_date, provenance->>'sha256' AS source_sha256, j.key AS journey_id,
+                   j.value->>'pattern_id' AS pattern_id, j.value->>'direction' AS direction,
+                   j.value->>'headsign' AS destination, stops.sequence
+            FROM field_days CROSS JOIN LATERAL jsonb_each(journeys) j
+            CROSS JOIN LATERAL (
+                SELECT jsonb_agg(jsonb_build_array(
+                    coalesce(nullif(call->>'quay_id', ''), call->>'scheduled_stop_point_id'), call->>'name'
+                ) ORDER BY occurrence) AS sequence
+                FROM jsonb_array_elements(j.value->'calls') WITH ORDINALITY AS c(call, occurrence)
+            ) stops
+            WHERE line_code=%s
+        ), ranked AS (
+            SELECT DISTINCT ON (direction, sequence) *,
+                   count(*) OVER (PARTITION BY direction, sequence) AS departure_count
+            FROM departures
+            ORDER BY direction, sequence, service_date DESC, journey_id
+        )
+        SELECT service_date, source_sha256, journey_id, pattern_id, direction, destination, sequence
+        FROM ranked ORDER BY departure_count DESC, direction, destination, sequence
+        """, (line_code,)).fetchall()
+    for row in rows:
+        row['stops'] = [name for _, name in row.pop('sequence')]
+    return rows
+
+
 @router.get('/test-trip/variants')
 def variants(line_code: LineCode, request: Request):
     with database() as conn:
         draft_storage.authorized(conn, request)
-        rows = conn.execute(FIELD_DAYS + """
-            SELECT DISTINCT ON (j.value->>'pattern_id', j.value->>'pattern_version')
-                   service_date, provenance->>'sha256' AS digest, j.value AS journey
-            FROM field_days CROSS JOIN LATERAL jsonb_each(journeys) j
-            WHERE line_code=%s
-            ORDER BY j.value->>'pattern_id', j.value->>'pattern_version', service_date DESC, j.key
-            """, (line_code,)).fetchall()
-        unique = {}
-        for row in rows:
-            journey = row['journey']
-            calls = journey['calls']
-            sequence = tuple((call['quay_id'] or call['scheduled_stop_point_id'], call['name']) for call in calls)
-            key = journey['direction'], sequence
-            if key not in unique:
-                unique[key] = {'service_date': row['service_date'], 'source_sha256': row['digest'],
-                               'journey_id': journey['journey_id'], 'pattern_id': journey['pattern_id'],
-                               'direction': journey['direction'], 'destination': journey['headsign'],
-                               'stops': [call['name'] for call in calls]}
-        return {'variants': sorted(unique.values(), key=lambda row: (row['direction'], row['destination'], row['stops']))}
+        return {'variants': ranked_variants(conn, line_code)}
 
 
 def current(conn, owner):
