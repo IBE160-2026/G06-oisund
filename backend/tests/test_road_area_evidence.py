@@ -1,7 +1,11 @@
 from datetime import date
+import json
+from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
+from app import road_area_evidence
 from app.road_area_evidence import edges, registered_speed
 
 
@@ -106,3 +110,59 @@ def test_partial_or_conflicting_restriction_keeps_both_possible_directions(rules
 ])
 def test_registered_speed_requires_exact_dated_general_coverage(records, expected):
     assert registered_speed(0, 1, records, DAY) == expected
+
+
+@pytest.mark.parametrize('remaining', [0, 7])
+def test_source_budget_is_shared_across_pages_and_series(monkeypatch, tmp_path, remaining):
+    def page(total, rows, cursor=None):
+        metadata = {'antall': total, 'returnert': len(rows)}
+        if cursor:
+            metadata['neste'] = {'start': cursor}
+        return json.dumps({'metadata': metadata, 'objekter': rows}).encode()
+
+    pages = [
+        page(2, [road('first', 1, 'a', 'b', ['1'])], 'next'),
+        page(2, [road('second', 2, 'b', 'c', ['1'])]),
+        page(0, []), page(0, []), page(0, []),
+    ]
+    requests, reads, closed = [], [], []
+
+    class Response:
+        status = 200
+        headers = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *error):
+            closed.append(self)
+
+        def read(self, maximum):
+            reads.append(maximum)
+            return pages[len(requests) - 1][:maximum]
+
+    def open_request(request, *, timeout):
+        requests.append(request.full_url)
+        return Response()
+
+    monkeypatch.setattr(road_area_evidence, 'build_opener', lambda *_: SimpleNamespace(open=open_request))
+    budget = sum(map(len, pages[:2])) + remaining
+    monkeypatch.setattr(road_area_evidence, 'MAX_SOURCE_BYTES', budget)
+    path = tmp_path / 'area.zip'
+    with pytest.raises(ValueError, match='collection exceeded the source byte limit'):
+        road_area_evidence.collect_area(DAY, BOX, path)
+    assert not path.exists()
+    assert 'start=next' in requests[1]
+    assert len(closed) == len(requests) == 2 + bool(remaining)
+    assert reads[:2] == [budget + 1, budget - len(pages[0]) + 1]
+    if remaining:
+        assert reads[2] == remaining + 1
+        assert '/105?' in requests[2]
+
+    requests.clear()
+    monkeypatch.setattr(road_area_evidence, 'MAX_SOURCE_BYTES', sum(map(len, pages)))
+    report = road_area_evidence.collect_area(DAY, BOX, path)
+    assert report['network_rows'] == 2 and report['object_counts'] == {105: 0, 721: 0, 977: 0}
+    with ZipFile(path) as archive:
+        assert archive.read('network-01.json') == pages[1]
+        assert archive.read('977-00.json') == pages[-1]

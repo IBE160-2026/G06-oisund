@@ -1,5 +1,6 @@
 """PM-E1-S1: real HTTP and independent PostgreSQL transactions; synthetic only."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from threading import Event, local
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 from app import auth, password_recovery as recovery
 from app.private_storage import database, cleanup
@@ -148,7 +150,117 @@ def test_persistent_parallel_change_budget_separate_from_login(client, users):
     assert login(client, users).status_code == 200
     with database() as conn:
         assert conn.execute("SELECT bucket,expires_at FROM login_limits WHERE bucket LIKE 'change:%%' ORDER BY bucket").fetchall() == before
-        assert conn.execute("SELECT attempts FROM login_limits WHERE bucket LIKE 'change:user:%%'").fetchone()['attempts'] == 12
+        assert conn.execute("SELECT DISTINCT attempts FROM login_limits WHERE bucket LIKE 'change:%%'").fetchall() == [{'attempts': 5}]
+
+
+def test_account_limit_does_not_charge_shared_buckets_or_block_other_account(client, users):
+    assert login(client, users).status_code == 200
+    for _ in range(5):
+        assert change(client, users, current_password='synthetic-incorrect').status_code == 400
+    with database() as conn:
+        before = conn.execute("SELECT * FROM login_limits WHERE bucket LIKE 'change:%%' ORDER BY bucket").fetchall()
+
+    # Exercise persistent account identity across source changes without extra hashing.
+    for source in ('synthetic-other-source', 'synthetic-third-source'):
+        with pytest.raises(HTTPException) as error:
+            auth.change_admission(users[1][0], source)
+        assert error.value.status_code == 429
+    response = change(client, users)
+    assert response.status_code == 429 and response.headers['Retry-After'] == '900'
+    with database() as conn:
+        assert conn.execute("SELECT * FROM login_limits WHERE bucket LIKE 'change:%%' ORDER BY bucket").fetchall() == before
+
+    with httpx.Client(base_url=URL) as other:
+        assert login(other, users, 1).json()['account_id'] == str(users[1][1])
+        assert change(other, users).status_code == 200
+
+
+def test_login_and_recovery_share_scrypt_capacity_with_change_and_release_on_failure(monkeypatch, users):
+    from app.private_main import app
+
+    original = auth.hashlib.scrypt
+    entered = {b'synthetic-held-login': Event(), b'synthetic-held-recovery': Event()}
+    release = Event()
+
+    def controlled_hash(password, **options):
+        if password in entered:
+            entered[password].set()
+            assert release.wait(10)
+            if password == b'synthetic-held-recovery':
+                raise ValueError('controlled hash failure')
+        return original(password, **options)
+
+    monkeypatch.setattr(auth.hashlib, 'scrypt', controlled_hash)
+    with closing(TestClient(app)) as a, closing(TestClient(app)) as recovery_client, \
+            closing(TestClient(app)) as b, ThreadPoolExecutor(max_workers=2) as pool:
+        login_proof, recovery_proof = headers(a), headers(recovery_client)
+        pending_login = pool.submit(a.post, '/auth/login', headers=login_proof,
+                                    json={'username': users[0][0], 'password': 'synthetic-held-login'})
+        try:
+            assert entered[b'synthetic-held-login'].wait(5)
+            assert login(b, users, 1).status_code == 200
+            pending_recovery = pool.submit(recovery_client.post, '/auth/password/recover', headers=recovery_proof,
+                                           json={'username': 'synthetic-no-such-account', 'code': 'synthetic',
+                                                 'new_password': 'synthetic-held-recovery', 'confirmation': 'synthetic-held-recovery'})
+            assert entered[b'synthetic-held-recovery'].wait(5)
+            response = change(b, users)
+            assert response.status_code == 429 and response.headers['Retry-After'] == '1'
+            assert b.get('/health').status_code == 200
+        finally:
+            release.set()
+        assert pending_login.result(timeout=5).status_code == 401
+        with pytest.raises(ValueError, match='controlled hash failure'):
+            pending_recovery.result(timeout=5)
+        assert change(b, users).status_code == 200
+        assert login(a, users).status_code == 200
+
+
+def test_two_accounts_progress_during_pdf_worker_abort(monkeypatch, users):
+    import multiprocessing
+    from app import pdf_import, private_import
+    from app.private_main import app
+    from test_private_import import MEMORY_PROBE, memory_budget_probe
+    from test_pdf_import import synthetic_text_pdf
+
+    real_extract = private_import.extract_pdf
+    entered, release = Event(), Event()
+    document = synthetic_text_pdf()
+
+    def controlled_extract(data, *, cancel):
+        if data.endswith(MEMORY_PROBE):
+            entered.set()
+            assert release.wait(10)
+        return real_extract(data, cancel=cancel)
+
+    monkeypatch.setattr(pdf_import, '_worker', memory_budget_probe)
+    monkeypatch.setattr(private_import, 'extract_pdf', controlled_extract)
+
+    def upload(client, data):
+        return client.post('/imports/pdf', content=data, headers=headers(client) | {'Content-Type': 'application/pdf'})
+
+    with closing(TestClient(app)) as a, closing(TestClient(app)) as b, ThreadPoolExecutor(max_workers=1) as pool:
+        assert login(a, users).status_code == 200
+        for _ in range(5):
+            assert change(a, users, current_password='synthetic-incorrect').status_code == 400
+        assert change(a, users).status_code == 429
+        first = pool.submit(upload, a, document + MEMORY_PROBE)
+        try:
+            assert entered.wait(5)
+            assert upload(a, document).status_code == 429
+            assert b.get('/health').status_code == 200
+            assert login(b, users, 1).json()['account_id'] == str(users[1][1])
+            assert change(b, users).status_code == 200
+            signed_in = b.post('/auth/login', headers=headers(b), json={'username': users[0][1], 'password': NEW})
+            assert signed_in.status_code == 200
+            response = upload(b, document)
+            assert response.status_code == 200 and response.json()['import_metadata']
+        finally:
+            release.set()
+        assert first.result(timeout=5).status_code == 422
+        assert not multiprocessing.active_children()
+        assert not private_import.admitted_owners and not private_import.active
+        assert a.get('/health').status_code == 200
+        assert upload(a, document).status_code == 200
 
 
 def test_login_verification_holds_gate_until_session_commit(monkeypatch, users, gates):

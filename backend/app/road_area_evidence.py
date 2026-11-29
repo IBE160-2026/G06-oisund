@@ -21,6 +21,9 @@ from app.road_evidence import BASE, NETWORK, NoRedirect, unique_json_members, re
 PAGE_SIZE = 700
 MAX_PAGES = 40
 MAX_PAGE_BYTES = 12_000_000
+# Shared across the network and all three object series. Separate from the
+# compressed archive cap because the source is decoded before publication.
+MAX_SOURCE_BYTES = 64_000_000
 TYPES = (105, 721, 977)
 SPEED_PROPERTY = {105: 2021, 721: 7023}
 EFFECTIVE_PROPERTY = {105: 5127, 721: 9400}
@@ -28,7 +31,7 @@ WKT = re.compile(r'LINESTRING(?: Z)?\s*\(([^()]+)\)')
 MOTOR_FIELD = re.compile(r'([1-9][0-9]*)(?:K|[HV][1-9][0-9]*)?')
 
 
-def fetch_series(archive, kind, endpoint, filters):
+def fetch_series(archive, kind, endpoint, filters, remaining):
     rows = {}
     pages = []
     declared = None
@@ -36,6 +39,9 @@ def fetch_series(archive, kind, endpoint, filters):
     seen_cursors = set()
     open_request = build_opener(NoRedirect()).open
     for page_number in range(MAX_PAGES):
+        maximum = min(MAX_PAGE_BYTES, remaining)
+        if maximum <= 0:
+            raise ValueError('NVDB collection exceeded the source byte limit')
         params = dict(filters, antall=PAGE_SIZE, inkluderAntall='true')
         if cursor is not None:
             params['start'] = cursor
@@ -44,10 +50,13 @@ def fetch_series(archive, kind, endpoint, filters):
         with open_request(request, timeout=18) as response:
             if response.status != 200:
                 raise ValueError(f'NVDB HTTP {response.status}')
-            payload = response.read(MAX_PAGE_BYTES + 1)
+            payload = response.read(maximum + 1)
             response_date = response.headers.get('Date')
+        if len(payload) > remaining:
+            raise ValueError('NVDB collection exceeded the source byte limit')
         if len(payload) > MAX_PAGE_BYTES:
             raise ValueError('NVDB page exceeded the byte limit')
+        remaining -= len(payload)
         document = json.loads(payload, object_pairs_hook=unique_json_members, parse_constant=reject_json_constant)
         metadata, objects = document['metadata'], document['objekter']
         total = metadata['antall']
@@ -66,7 +75,7 @@ def fetch_series(archive, kind, endpoint, filters):
         pages.append({'file': name, 'url': url, 'sha256': sha256(payload).hexdigest(), 'response_date': response_date,
                       'observed_at': datetime.now(UTC).isoformat()})
         if len(rows) == declared:
-            return list(rows.values()), pages
+            return list(rows.values()), pages, remaining
         cursor = (metadata.get('neste') or {}).get('start')
         if not objects or not isinstance(cursor, str) or not 0 < len(cursor) <= 2048 or cursor in seen_cursors:
             raise ValueError(f'Incomplete NVDB cursor series for {kind}')
@@ -300,22 +309,30 @@ def edges(rows, static, variable, bbox, effective_date, *, direction_index=None)
 def collect_area(day, box, output):
     bounds = {'kommune': 5501, 'kartutsnitt': ','.join(map(str, box)), 'srid': 4326,
               'tidspunkt': day.isoformat()}
-    with ZipFile(output, 'x', compression=ZIP_DEFLATED) as archive:
-        roads, pages = fetch_series(archive, 'network', NETWORK, dict(bounds, trafikantgruppe='K'))
-        objects = {}
-        for kind in TYPES:
-            values, receipt = fetch_series(archive, str(kind), f'/vegobjekter/api/v4/vegobjekter/{kind}',
-                                           dict(bounds, inkluder='egenskaper,metadata,lokasjon'))
-            objects[kind] = values
-            pages.extend(receipt)
-        graph, rejected = edges(roads, by_sequence(objects[105], 105), by_sequence(objects[721], 721),
-                                box, day, direction_index=by_sequence(objects[977], 977))
-        report = {'status': 'research', 'effective_date': day.isoformat(), 'requested_box': box,
-                  'network_rows': len(roads), 'directed_edges': len(graph), 'rejected': rejected,
-                  'speed_basis': Counter(edge['speed_basis'] for edge in graph),
-                  'object_counts': {kind: len(objects[kind]) for kind in TYPES}}
-        archive.writestr('directed-edges.json', json.dumps(graph, ensure_ascii=False, allow_nan=False))
-        archive.writestr('receipt.json', json.dumps({**report, 'pages': pages}, indent=2))
+    output = Path(output)
+    stream = output.open('xb')
+    try:
+        with stream, ZipFile(stream, 'w', compression=ZIP_DEFLATED) as archive:
+            roads, pages, remaining = fetch_series(
+                archive, 'network', NETWORK, dict(bounds, trafikantgruppe='K'), MAX_SOURCE_BYTES)
+            indexed, counts = {}, {}
+            for kind in TYPES:
+                values, receipt, remaining = fetch_series(
+                    archive, str(kind), f'/vegobjekter/api/v4/vegobjekter/{kind}',
+                    dict(bounds, inkluder='egenskaper,metadata,lokasjon'), remaining)
+                counts[kind] = len(values)
+                indexed[kind] = by_sequence(values, kind)
+                del values
+                pages.extend(receipt)
+            graph, rejected = edges(roads, indexed[105], indexed[721], box, day, direction_index=indexed[977])
+            report = {'status': 'research', 'effective_date': day.isoformat(), 'requested_box': box,
+                      'network_rows': len(roads), 'directed_edges': len(graph), 'rejected': rejected,
+                      'speed_basis': Counter(edge['speed_basis'] for edge in graph), 'object_counts': counts}
+            archive.writestr('directed-edges.json', json.dumps(graph, ensure_ascii=False, allow_nan=False))
+            archive.writestr('receipt.json', json.dumps({**report, 'pages': pages}, indent=2))
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
     return report
 
 

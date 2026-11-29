@@ -1,9 +1,11 @@
 """Transient private PDF interpretation. Nothing in this module writes storage."""
 import asyncio
+from contextlib import suppress
 from threading import BoundedSemaphore, Event
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
+from starlette.requests import ClientDisconnect
 
 from . import auth, import_route_matching
 from .draft_domain import DraftContent, SourceHeader
@@ -14,6 +16,43 @@ from .import_issues import issue_text
 slots = BoundedSemaphore(2)
 active: set[Event] = set()
 UPLOAD_TIMEOUT = 30
+UPLOAD_RATE_GRACE = 5
+MIN_UPLOAD_RATE = 1024
+admitted_owners = set()
+
+
+def admit(owner):
+    # All admission and release run on the single API event loop.
+    if owner in admitted_owners or not slots.acquire(blocking=False):
+        return False
+    admitted_owners.add(owner)
+    return True
+
+
+async def read_upload(request, data, cancel):
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    absolute_deadline = started + UPLOAD_TIMEOUT
+    stream = request.stream().__aiter__()
+    while True:
+        # Each received byte buys time at the minimum sustained rate.
+        rate_deadline = started + UPLOAD_RATE_GRACE + len(data) / MIN_UPLOAD_RATE
+        deadline = min(rate_deadline, absolute_deadline)
+        try:
+            async with asyncio.timeout_at(deadline):
+                chunk = await anext(stream, None)
+                if loop.time() >= deadline:
+                    raise TimeoutError
+        except TimeoutError:
+            reason = 'Opplastingen går for sakte.' if rate_deadline < absolute_deadline else 'Opplastingen tok for lang tid.'
+            raise HTTPException(408, reason + ' Prøv igjen eller opprett et manuelt utkast.') from None
+        if cancel.is_set():
+            raise HTTPException(499, 'Importen ble avbrutt.')
+        if chunk is None:
+            return
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, 'PDF-en er større enn 10 MiB. Opprett et manuelt utkast.')
+        data.extend(chunk)
 
 
 def authorize(request):
@@ -77,20 +116,14 @@ async def preview(request: Request):
     owner = await asyncio.to_thread(authorize, request)
     if request.headers.get('content-type', '').split(';')[0] != 'application/pdf':
         raise HTTPException(415, 'Velg en tekst-PDF. Du kan også opprette et manuelt utkast.')
-    if not slots.acquire(blocking=False):
+    if not admit(owner):
         raise HTTPException(429, 'Import er opptatt. Prøv igjen eller opprett et manuelt utkast.')
     cancel = Event()
     active.add(cancel)
     data = bytearray()
     worker = None
     try:
-        async with asyncio.timeout(UPLOAD_TIMEOUT):
-            async for chunk in request.stream():
-                if cancel.is_set():
-                    raise HTTPException(499, 'Importen ble avbrutt.')
-                if len(data) + len(chunk) > MAX_BYTES:
-                    raise HTTPException(413, 'PDF-en er større enn 10 MiB. Opprett et manuelt utkast.')
-                data.extend(chunk)
+        await read_upload(request, data, cancel)
         worker = asyncio.create_task(asyncio.to_thread(extract_pdf, bytes(data), cancel=cancel))
         data.clear()
         while not worker.done():
@@ -111,8 +144,8 @@ async def preview(request: Request):
         return result
     except ImportFailure:
         raise HTTPException(422, 'PDF-en kunne ikke tolkes innenfor støttede grenser. Velg en kvalifisert tekst-PDF eller opprett et manuelt utkast.') from None
-    except TimeoutError:
-        raise HTTPException(408, 'Opplastingen tok for lang tid. Prøv igjen eller opprett et manuelt utkast.') from None
+    except ClientDisconnect:
+        raise HTTPException(499, 'Importen ble avbrutt.') from None
     finally:
         data.clear()
         cancel.set()
@@ -127,9 +160,10 @@ async def preview(request: Request):
                     cancelled_during_cleanup = True
                 except Exception:
                     break
-            with __import__('contextlib').suppress(Exception, asyncio.CancelledError):
+            with suppress(Exception, asyncio.CancelledError):
                 worker.result()
         active.discard(cancel)
+        admitted_owners.remove(owner)
         slots.release()
         if cancelled_during_cleanup:
             raise asyncio.CancelledError

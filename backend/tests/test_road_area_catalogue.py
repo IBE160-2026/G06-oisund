@@ -30,8 +30,9 @@ def clocked_area(monkeypatch):
         yield client, now
 
 
-def test_area_uses_only_current_oslo_date_and_latest_observation(clocked_area, users, monkeypatch):
-    from app import road_area_api
+def test_area_uses_only_current_oslo_date_and_latest_observation(clocked_area, users, monkeypatch, tmp_path):
+    from app import road_area_api, road_area_evidence
+    from app.road_area_catalogue import BOX
 
     monkeypatch.setattr(road_area_api, 'relevant_situations', lambda *_: ([], None, None))
     client, now = clocked_area
@@ -62,6 +63,12 @@ def test_area_uses_only_current_oslo_date_and_latest_observation(clocked_area, u
         ]}, 'confirmed': 0}
         assert client.get('/road-areas/fastlandet').json() == {'status': 'road-unqualified'}
         assert client.get('/road-areas/tromsoya/revision').json() == {'revision': revisions[1]}
+        monkeypatch.setattr(road_area_evidence, 'MAX_SOURCE_BYTES', 0)
+        path = tmp_path / 'aborted.zip'
+        with pytest.raises(ValueError, match='source byte limit'):
+            road_area_evidence.collect_area(today, BOX, path)
+        assert not path.exists()
+        assert client.get('/road-areas/tromsoya').json() == response.json()
         with database() as conn:
             assert conn.execute('SELECT count(*) AS count FROM public_road_area_versions WHERE revision=ANY(%s)',
                                 (revisions,)).fetchone()['count'] == len(revisions)

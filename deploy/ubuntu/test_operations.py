@@ -95,15 +95,26 @@ class OperationsTests(unittest.TestCase):
 
     def test_public_fetch_timeout_stops_the_exact_worker(self):
         path = self.root / 'releases' / COMMIT
-        with patch.object(ops, 'run', side_effect=subprocess.TimeoutExpired('docker run', 40)) as run, \
-                patch.object(ops.subprocess, 'run') as cleanup:
-            with self.assertRaises(subprocess.TimeoutExpired):
-                ops.fetch_public(path, 'app.road_situation_source', '--fetch', timeout=40)
-            arguments = run.call_args.args[0]
-            name = arguments[arguments.index('--name') + 1]
-            self.assertRegex(name, r'^bussassistent-public-[a-f0-9]{32}$')
-            cleanup.assert_called_once_with(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.DEVNULL, timeout=20)
+        for failure in (subprocess.TimeoutExpired('docker run', 125), KeyboardInterrupt()):
+            with self.subTest(failure=type(failure)), patch.object(ops, 'run', side_effect=failure) as run, \
+                    patch.object(ops.subprocess, 'run') as cleanup:
+                with self.assertRaises(type(failure)):
+                    ops.fetch_public(path, 'app.road_area_refresh', timeout=125)
+                arguments = run.call_args.args[0]
+                name = arguments[arguments.index('--name') + 1]
+                self.assertRegex(name, r'^bussassistent-public-[a-f0-9]{32}$')
+                for limit in ('--memory=640m', '--memory-swap=640m', '--cpus=1.0', '--pids-limit=32'):
+                    self.assertIn(limit, arguments)
+                cleanup.assert_called_once_with(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL, timeout=20)
+
+    def test_failed_road_area_fetch_never_reaches_publication(self):
+        path = self.root / 'releases' / COMMIT
+        with patch.object(ops, 'normal_operation'), patch.object(ops, 'compose') as compose, \
+                patch.object(ops, 'fetch_public', side_effect=subprocess.CalledProcessError(1, 'docker run')):
+            with self.assertRaises(subprocess.CalledProcessError):
+                ops.refresh_road_area(path)
+            compose.assert_not_called()
 
     def test_rejects_digest_mismatch_before_extract(self):
         self.archive([('backend/Dockerfile', 'file')])

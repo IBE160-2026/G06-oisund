@@ -12,9 +12,12 @@ from threading import Event
 from typing import TypedDict
 from zoneinfo import ZoneInfo
 
+from .pdf_worker_limits import limit_memory
+
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 20
 MAX_OUTPUT = 2 * 1024 * 1024
+MAX_WORKER_MEMORY = 192 * 1024 * 1024
 TIMEOUT = 30.0
 CLOCK = r'\d{1,2}:\d{2}'
 ZONE = ZoneInfo('Europe/Oslo')
@@ -241,21 +244,28 @@ def group_pauses(activities):
 
 def _worker(data, connection):
     # Third-party errors/warnings must never emit raw payloads to application logs.
-    with open(os.devnull,'w') as sink:
+    with connection, open(os.devnull,'w') as sink:
         os.dup2(sink.fileno(),1); os.dup2(sink.fileno(),2)
         try:
-            result={'ok':parse_document(data)}
-        except ImportFailure as exc:
-            result={'error':str(exc)}
-        except Exception as exc:
-            from pdfminer.pdfdocument import PDFPasswordIncorrect, PDFEncryptionError
-            encrypted=any(isinstance(error,(PDFPasswordIncorrect,PDFEncryptionError)) for error in (exc,exc.__cause__,exc.__context__))
-            result={'error':'encrypted' if encrypted else 'corrupt_or_unsupported'}
+            limit_memory(MAX_WORKER_MEMORY)
+        except (ImportError, AttributeError, OSError, ValueError):
+            connection.send_bytes(b'{"error":"worker_limits"}')
+            return
         try:
+            try:
+                result={'ok':parse_document(data)}
+            except ImportFailure as exc:
+                result={'error':str(exc)}
+            except MemoryError:
+                raise
+            except Exception as exc:
+                from pdfminer.pdfdocument import PDFPasswordIncorrect, PDFEncryptionError
+                encrypted=any(isinstance(error,(PDFPasswordIncorrect,PDFEncryptionError)) for error in (exc,exc.__cause__,exc.__context__))
+                result={'error':'encrypted' if encrypted else 'corrupt_or_unsupported'}
             payload=json.dumps(result,ensure_ascii=False).encode()
             connection.send_bytes(payload if len(payload)<=MAX_OUTPUT else b'{"error":"output_limit"}')
-        finally:
-            connection.close()
+        except MemoryError:
+            connection.send_bytes(b'{"error":"memory_limit"}')
 
 
 def extract_pdf(data: bytes, *, filename='input.pdf', cancel: Event | None=None, timeout=TIMEOUT) -> ImportDraft:

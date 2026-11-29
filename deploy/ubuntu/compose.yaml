@@ -51,6 +51,11 @@ services:
     security_opt: [no-new-privileges:true]
     pids_limit: 128
     tmpfs: ['/tmp:size=128m,mode=1777']
+    # One worker: 2 x 192 MiB PDF children + 2 x 64 MiB scrypt, with 256 MiB
+    # left for the API, upload buffers, connections and other work.
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 2.0
     environment:
       APP_MODE: private-local
       PRIVATE_HTTPS_DEPLOYMENT: '1'

@@ -236,7 +236,8 @@ def test_unqualified_calendars_are_rejected(calendar):
 
 class FakeRequest:
     headers = {'content-type': 'application/pdf'}
-    def __init__(self, data, disconnect=False): self.data, self.disconnect = data, disconnect
+    def __init__(self, data, disconnect=False, owner='owner'):
+        self.data, self.disconnect, self.owner = data, disconnect, owner
     async def stream(self):
         for i in range(0, len(self.data), 16384): yield self.data[i:i+16384]
     async def is_disconnected(self): return self.disconnect
@@ -245,15 +246,17 @@ class FakeRequest:
 def test_preview_success_failure_bounds_and_admission(monkeypatch):
     monkeypatch.setattr(private_import, 'authorize', lambda request: 'owner')
     good = asyncio.run(private_import.preview(FakeRequest(synthetic_text_pdf())))
-    assert good.import_metadata and not private_import.active and not multiprocessing.active_children()
+    assert good.import_metadata and not private_import.active and not private_import.admitted_owners
+    assert not multiprocessing.active_children()
     for data, status in [(b'%PDF-broken', 422), (synthetic_pdf(), 422), (b'x' * (private_import.MAX_BYTES + 1), 413)]:
         with pytest.raises(HTTPException) as error: asyncio.run(private_import.preview(FakeRequest(data)))
         assert error.value.status_code == status
-        assert not private_import.active and not multiprocessing.active_children()
+        assert not private_import.active and not private_import.admitted_owners
+        assert not multiprocessing.active_children()
     private_import.slots.acquire(); private_import.slots.acquire()
     try:
         with pytest.raises(HTTPException) as error: asyncio.run(private_import.preview(FakeRequest(b'%PDF-')))
-        assert error.value.status_code == 429
+        assert error.value.status_code == 429 and not private_import.admitted_owners
     finally: private_import.slots.release(); private_import.slots.release()
 
 
@@ -270,7 +273,7 @@ def test_disconnect_task_cancellation_and_shutdown_release_worker(monkeypatch):
         if kind == 'cancel': work.cancel()
         if kind == 'shutdown': await private_import.shutdown()
         with pytest.raises((HTTPException, asyncio.CancelledError)): await work
-        assert not private_import.active
+        assert not private_import.active and not private_import.admitted_owners
     for kind in ['disconnect', 'cancel', 'shutdown']: asyncio.run(exercise(kind))
     assert not multiprocessing.active_children()
 
@@ -284,7 +287,8 @@ def test_response_reauthorizes_after_processing(monkeypatch):
     monkeypatch.setattr(private_import, 'authorize', auth)
     with pytest.raises(HTTPException) as error: asyncio.run(private_import.preview(FakeRequest(synthetic_text_pdf())))
     assert error.value.status_code == 401 and len(calls) == 2
-    assert not private_import.active and not multiprocessing.active_children()
+    assert not private_import.active and not private_import.admitted_owners
+    assert not multiprocessing.active_children()
 
 
 def waiting_pdf_worker(data, connection):
@@ -310,13 +314,15 @@ def test_private_lifecycle_joins_real_spawned_process(monkeypatch):
         if kind == 'cancel': work.cancel()
         if kind == 'shutdown': await private_import.shutdown()
         with pytest.raises((HTTPException, asyncio.CancelledError)): await work
-        assert not multiprocessing.active_children() and not private_import.active
+        assert not multiprocessing.active_children() and not private_import.active and not private_import.admitted_owners
     for kind in ['disconnect', 'cancel', 'shutdown']: asyncio.run(exercise(kind))
 
 
-def test_stalled_upload_deadline_does_not_extract_and_reuses_slot(monkeypatch):
+@pytest.mark.parametrize(('upload_timeout', 'grace', 'message'), [(0.02, 5, 'for lang tid'), (1, 0.02, 'for sakte')])
+def test_stalled_upload_deadline_does_not_extract_and_reuses_slot(monkeypatch, upload_timeout, grace, message):
     monkeypatch.setattr(private_import, 'authorize', lambda request: 'owner')
-    monkeypatch.setattr(private_import, 'UPLOAD_TIMEOUT', .02)
+    monkeypatch.setattr(private_import, 'UPLOAD_TIMEOUT', upload_timeout)
+    monkeypatch.setattr(private_import, 'UPLOAD_RATE_GRACE', grace)
     calls = []
     from app.pdf_import import parse_document
     source = parse_document(synthetic_text_pdf())
@@ -331,14 +337,15 @@ def test_stalled_upload_deadline_does_not_extract_and_reuses_slot(monkeypatch):
     async def exercise():
         with pytest.raises(HTTPException) as error:
             await private_import.preview(StalledRequest(b''))
-        assert error.value.status_code == 408 and calls == [] and not private_import.active
+        assert error.value.status_code == 408 and message in error.value.detail and calls == []
+        assert not private_import.active and not private_import.admitted_owners
         assert (await private_import.preview(FakeRequest(b'%PDF-retry'))).import_metadata
-        assert len(calls) == 1 and not private_import.active
+        assert len(calls) == 1 and not private_import.active and not private_import.admitted_owners
     asyncio.run(exercise())
 
 
 def test_overlapping_admission_repeated_cancellation_and_recovery(monkeypatch):
-    monkeypatch.setattr(private_import, 'authorize', lambda request: 'owner')
+    monkeypatch.setattr(private_import, 'authorize', lambda request: request.owner)
     releases = [Event(), Event()]
     started = [Event(), Event()]
     cancels = [None, None]
@@ -351,11 +358,13 @@ def test_overlapping_admission_repeated_cancellation_and_recovery(monkeypatch):
         raise ImportFailure('cancelled')
     monkeypatch.setattr(private_import, 'extract_pdf', extract)
     async def exercise():
-        work = [asyncio.create_task(private_import.preview(FakeRequest(b'%PDF-' + str(i).encode()))) for i in range(2)]
+        work = [asyncio.create_task(private_import.preview(FakeRequest(b'%PDF-' + str(i).encode(), owner=i)))
+                for i in range(2)]
         try:
             while not all(event.is_set() for event in started): await asyncio.sleep(.01)
             async def saturated():
-                with pytest.raises(HTTPException) as error: await private_import.preview(FakeRequest(b'%PDF-2'))
+                with pytest.raises(HTTPException) as error:
+                    await private_import.preview(FakeRequest(b'%PDF-2', owner=2))
                 assert error.value.status_code == 429
             await saturated()
             work[0].cancel()
@@ -369,11 +378,67 @@ def test_overlapping_admission_repeated_cancellation_and_recovery(monkeypatch):
             from app.pdf_import import parse_document
             source = parse_document(synthetic_text_pdf())
             monkeypatch.setattr(private_import, 'extract_pdf', lambda data, cancel: copy.deepcopy(source))
-            assert (await private_import.preview(FakeRequest(b'%PDF-recovered'))).import_metadata
+            assert (await private_import.preview(FakeRequest(b'%PDF-recovered', owner=0))).import_metadata
             assert len(private_import.active) == 1
         finally:
             for task in work: task.cancel()
             for release in releases: release.set()
             await asyncio.gather(*work, return_exceptions=True)
-        assert not private_import.active
+        assert not private_import.active and not private_import.admitted_owners
     asyncio.run(exercise())
+
+
+def test_upload_allows_one_slot_per_owner_and_the_other_owner_can_import(monkeypatch):
+    monkeypatch.setattr(private_import, 'authorize', lambda request: request.owner)
+    entered = asyncio.Event()
+
+    class PendingRequest(FakeRequest):
+        async def stream(self):
+            entered.set()
+            yield b'%PDF-'
+            await asyncio.Event().wait()
+
+    async def exercise():
+        first = asyncio.create_task(private_import.preview(PendingRequest(b'', owner='a')))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            with pytest.raises(HTTPException) as error:
+                await private_import.preview(FakeRequest(synthetic_text_pdf(), owner='a'))
+            assert error.value.status_code == 429
+            assert (await private_import.preview(FakeRequest(synthetic_text_pdf(), owner='b'))).import_metadata
+            assert private_import.admitted_owners == {'a'}
+        finally:
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+        assert not private_import.active and not private_import.admitted_owners
+
+    asyncio.run(exercise())
+
+
+MEMORY_PROBE = b'\n% synthetic parser test\n'
+
+
+def memory_budget_probe(data, connection):
+    from app import pdf_import
+
+    def controlled_allocation(_):
+        # A synthetic allocation independent of the PDF contents. Even an
+        # otherwise empty worker has resident data before this request.
+        bytearray(pdf_import.MAX_WORKER_MEMORY)
+        raise AssertionError('Parser memory limit was not enforced')
+
+    if data.endswith(MEMORY_PROBE):
+        pdf_import.parse_document = controlled_allocation
+    pdf_import._worker(data, connection)
+
+
+def test_worker_memory_limit_is_enforced_in_child(monkeypatch):
+    from app import pdf_import
+
+    with monkeypatch.context() as fault:
+        fault.setattr(pdf_import, '_worker', memory_budget_probe)
+        with pytest.raises(ImportFailure, match='^memory_limit$'):
+            extract_pdf(synthetic_text_pdf() + MEMORY_PROBE)
+    assert not multiprocessing.active_children()
+    assert extract_pdf(synthetic_text_pdf())['activities']

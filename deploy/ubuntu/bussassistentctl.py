@@ -94,10 +94,11 @@ def fetch_public(path, module, *arguments, timeout):
     try:
         return run(['docker', 'run', '--rm', '--name', name, '--pull=never', '--network', 'bridge',
                     '--user', '10001:10001', '--read-only', '--tmpfs', '/tmp:size=64m,mode=1777',
+                    '--memory=640m', '--memory-swap=640m', '--cpus=1.0', '--pids-limit=32',
                     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
                     'bussassistent-api:' + path.name, 'python', '-m', module, *arguments],
                    stdout=subprocess.PIPE, timeout=timeout).stdout
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
         subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         raise
 

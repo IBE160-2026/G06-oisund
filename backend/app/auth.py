@@ -5,6 +5,7 @@ from ipaddress import IPv6Address, ip_address, ip_network
 import os
 import re
 import secrets
+from threading import BoundedSemaphore
 import time
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -16,6 +17,11 @@ from .private_storage import database
 SESSION = 'private_session'
 CSRF = 'private_csrf'
 INVALID = 'Ugyldig brukernavn eller passord.'
+# One API worker. Budget two hashes at up to 64 MiB each alongside two
+# 192 MiB parser children inside the 768 MiB production container.
+SCRYPT_MAX_MEMORY = 64 * 1024 * 1024
+SCRYPT_SLOTS = 2
+scrypt_slots = BoundedSemaphore(SCRYPT_SLOTS)
 
 
 def configuration():
@@ -53,7 +59,12 @@ def digest(value):
 
 def password_hash(password, salt=None):
     salt = salt or secrets.token_hex(16)
-    hashed = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**15, r=8, p=3, maxmem=64*1024*1024)
+    if not scrypt_slots.acquire(blocking=False):
+        raise HTTPException(429, 'Tjenesten er opptatt. Prøv igjen om litt.', headers={'Retry-After': '1'})
+    try:
+        hashed = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**15, r=8, p=3, maxmem=SCRYPT_MAX_MEMORY)
+    finally:
+        scrypt_slots.release()
     return salt + ':' + hashed.hex()
 
 
@@ -121,12 +132,15 @@ def admission_source(request):
 
 
 def admit_credentials(namespace, lock, name, address, account_limit):
-    # Admit only if every bucket has capacity. A rejected source cannot spend
-    # the shared budget, and only admitted attempts can allocate rate rows.
     source = digest(address)
+    return admit_buckets(namespace, lock, source, digest(source + ':' + name), account_limit)
+
+
+def admit_buckets(namespace, lock, source, account, account_limit):
+    # Reject before charging any bucket. Admitted attempts share one deadline.
     shared = namespace + 'global'
     buckets = {namespace + 'ip:' + source: 20,
-               namespace + 'user:' + digest(source + ':' + name): account_limit,
+               namespace + 'user:' + account: account_limit,
                shared: 100}
     with database() as conn:
         conn.execute('SELECT pg_advisory_xact_lock(%s)', (lock,))
@@ -190,20 +204,7 @@ def revoke_browser(conn, request):
 
 def change_admission(owner, address):
     # Separate committed admission: failed credentials cannot roll back attempts.
-    allowed = True
-    with database() as conn:
-        conn.execute('SELECT pg_advisory_xact_lock(903003)')
-        conn.execute("DELETE FROM login_limits WHERE bucket LIKE 'change:%%' AND expires_at <= clock_timestamp()")
-        deadline = None
-        for bucket, maximum in [('change:global', 100), ('change:ip:' + digest(address), 20), ('change:user:' + digest(str(owner)), 5)]:
-            row = conn.execute("INSERT INTO login_limits VALUES (%s,1,COALESCE(%s,clock_timestamp()+interval '15 minutes')) "
-                               'ON CONFLICT (bucket) DO UPDATE SET attempts=LEAST(login_limits.attempts+1,101) RETURNING attempts,expires_at',
-                               (bucket, deadline)).fetchone()
-            deadline = row['expires_at']
-            if row['attempts'] > maximum:
-                allowed = False
-                break
-    if not allowed:
+    if not admit_buckets('change:', 903003, digest(address), digest(str(owner)), 5):
         raise HTTPException(429, 'For mange forsøk. Prøv igjen senere.', headers={'Retry-After': '900'})
 
 
@@ -212,7 +213,7 @@ def change_password(request, current_password, new_password, confirmation):
         raise HTTPException(422, 'Kontroller feltene.')
     with database() as conn:
         owner = session(conn, request)['owner']
-    change_admission(owner, request.client.host)
+    change_admission(owner, admission_source(request))
     with database() as conn:
         owner = session(conn, request)['owner']
         stored = conn.execute('SELECT password_hash FROM accounts WHERE id=%s', (owner,)).fetchone()['password_hash']
