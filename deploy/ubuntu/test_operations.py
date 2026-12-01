@@ -154,6 +154,21 @@ class OperationsTests(unittest.TestCase):
             ops.backup(Path(COMMIT))
         self.assertEqual(list(ops.BACKUPS.glob('*.dump')), [])
 
+    def test_resume_migration_allows_only_the_verified_additive_rollback(self):
+        older = self.root / 'older'
+        newer = self.root / 'newer'
+        relative = Path('backend/migrations/private')
+        for path in (older, newer):
+            (path / relative).mkdir(parents=True)
+            (path / relative / '028.sql').write_bytes(b'previous migration')
+        name = '029_driving_resume.sql'
+        migration = Path(__file__).resolve().parents[2] / relative / name
+        target = newer / relative / name
+        target.write_bytes(migration.read_bytes().replace(b'\r\n', b'\n'))
+        self.assertTrue(ops.app_rollback_compatible(newer, older))
+        target.write_bytes(target.read_bytes() + b'-- changed\n')
+        self.assertFalse(ops.app_rollback_compatible(newer, older))
+
     def test_rollback_refuses_schema_change_before_stopping_services(self):
         old = self.root / 'releases' / ('b' * 40)
         new = self.root / 'releases' / COMMIT

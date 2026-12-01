@@ -157,6 +157,28 @@ test('an area distinguishes both directions during slow motion across several GP
   assert.deepEqual(path(new RoadLimits(area), [145, 151, 157, 163, 169]).current, { kmh: 50 });
 });
 
+test('stationary area shows a qualified common limit without an upcoming limit', () => {
+  const west = {...a, kmh: 30, confirmedTransitions: ['B']};
+  const reverse = {...west, id: 'reverse-A', from: west.to, to: west.from,
+    shape: [...west.shape].reverse(), successors: [], confirmedTransitions: []};
+  const manifest = (edges: Edge[]): RoadManifest => ({
+    ...snapshot(edges, []), profile: 'NVDB-AREA-1', validFrom: new Date(epoch - 30_000).toISOString(),
+  });
+  const same = new RoadLimits(manifest([west, reverse, b, c]));
+  assert.equal('kmh' in path(same, [175, 175]).current, false);
+  const stationary = path(same, [175, 175, 175], 2_000);
+  assert.deepEqual(stationary.current, {kmh: 30});
+  assert.equal('kmh' in stationary.next, false);
+  const parallel = {...west, id: 'parallel', from: 'P0', to: 'P1', shape: [metres(0, 6), metres(420, 6)],
+    successors: [], confirmedTransitions: []};
+  assert.deepEqual(path(new RoadLimits(manifest([west, b, c, parallel])), [175, 175, 175]).current, {kmh: 30});
+  assert.equal('kmh' in path(new RoadLimits(manifest([west, b, c, {...parallel, kmh: 50}])), [175, 175, 175]).current, false);
+  assert.deepEqual(path(new RoadLimits(manifest([west, b, c])), [420, 420, 420]).current, {kmh: 30});
+  assert.equal('kmh' in path(new RoadLimits(manifest([west, {...b, kmh: 50}, c])), [420, 420, 420]).current, false);
+  assert.equal('kmh' in path(new RoadLimits(manifest([west, {...reverse, kmh: null}, b, c])), [175, 175, 175]).current, false);
+  assert.deepEqual(same.read(300_000, epoch + 300_000).current, {reason: 'source'});
+});
+
 test('a changed area withholds a transition into a masked road and keeps a distant warning', () => {
   const west = { ...a, confirmedTransitions: ['B'] };
   const east = { ...b, confirmedTransitions: ['C'] };

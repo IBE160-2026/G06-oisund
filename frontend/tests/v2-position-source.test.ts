@@ -100,6 +100,25 @@ test('a duplicate cannot move the hard gap deadline; forward and backward clock 
   assert.equal(callbacks.length, 4);
 });
 
+test('a late first fix has 30 seconds while the established watch allows a 10 second gap', t => {
+  const {source, go, publish} = setup(t);
+  source.activate('speed');
+  go(28_000);
+  source.verify();
+  assert.equal(source.running, true);
+  publish(position(28_000));
+  assert.equal(source.measurement?.firstMs, 28_000);
+  assert.equal(source.measurement?.speedAvailable, false);
+  go(38_000);
+  source.verify();
+  assert.equal(source.status.reason, 'gap');
+  assert.equal(source.measurement, null);
+  source.activate('speed');
+  go(68_000);
+  source.verify();
+  assert.equal(source.status.reason, 'timeout');
+});
+
 test('missing API, insecure context, native errors and lost access clear the watch', t => {
   const read = (source: PositionSource) => {
     let state: PositionState | undefined;

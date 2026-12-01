@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { proposeStop, readStopProjection, type SavedStopAnchor, type StopRoute } from '../src/positionAnchorClient.ts';
-import { StopProgression, type StopCall } from '../src/stopProgression.ts';
+import { StopProgression, StopRecovery, type StopCall } from '../src/stopProgression.ts';
 import type { PositionFix } from '../src/positionSource.ts';
 
 const base = Date.parse('2026-11-02T23:24:00+01:00');
@@ -22,6 +22,17 @@ const tripB = ['G', 'D', 'C'].map((letter, index) => call('B', index + 3, letter
 const fix = (time: number, latitude: number, longitude: number, options?: Partial<PositionFix>): PositionFix => ({
   generation: 1, acquiredAt: base + time, receivedWallMs: base + time + 1000, receivedMonoMs: time + 1000,
   latitude, longitude, accuracyM: 8, speedMps: null, heading: null, ...options,
+});
+test('recovery requires a fresh unambiguous series and does not retarget a repeated platform or parallel street', () => {
+  const recovery = new StopRecovery();
+  const at = (letter: Letter, ms: number) => fix(ms, points[letter].latitude, points[letter].longitude);
+  assert.equal(recovery.observe(tripA, 2, at('E', 0)), undefined);
+  assert.equal(recovery.observe(tripA, 2, at('E', 3000)), undefined);
+  assert.equal(recovery.observe(tripA, 2, at('E', 6000))?.name, 'E');
+  for (const ms of [9000, 12000, 15000]) {
+    assert.equal(recovery.observe(tripA, 2, at('B', ms)), undefined);
+    assert.equal(recovery.observe(tripA, 2, fix(ms, points.E.latitude + 0.00044, points.E.longitude)), undefined);
+  }
 });
 function publish(engine: StopProgression, sample: PositionFix) {
   return engine.receive(sample, sample.receivedMonoMs);

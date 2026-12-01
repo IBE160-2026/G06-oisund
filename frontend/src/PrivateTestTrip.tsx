@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDrivingFullscreen } from './useDrivingFullscreen';
-import { PositionAssistance, DrivingSpeed } from './PositionAssistance';
+import { PositionAssistance, DrivingSpeed, DrivingDeviceStatus, DrivingFullscreenButton } from './PositionAssistance';
 import { ActiveRoadLimits } from './PrivateRoadLimits';
 import { usePilotRoad } from './PrivateRoadArea';
 import { positionStatus, Stops, useDriverNotices } from './PrivateDriving';
@@ -35,8 +35,8 @@ function readTrip(value: any): Trip | null {
   return trip;
 }
 
-function TestDriving({trip, request, mutation, close, remembered}: {
-  trip: Trip; request: Request; mutation: Mutation; close: () => void; remembered: (position: number, time: number) => void;
+function TestDriving({trip, request, mutation, close, fullscreen, remembered}: {
+  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void; remembered: (position: number, time: number) => void;
 }) {
   const road = usePilotRoad(request);
   const verify = async () => {
@@ -44,14 +44,14 @@ function TestDriving({trip, request, mutation, close, remembered}: {
     if (value?.id !== trip.id || Date.parse(value.expires_at) <= privateNow()) throw Error();
   };
   return createPortal(<main className="driving-view" aria-label="Kjørevisning for testtur" data-test-trip-id={trip.id}>
-    <PositionAssistance authorized expiresAt={trip.expires_at} verifyAccess={verify} showSpeed={false}>
-      <TestDrivingBody trip={trip} request={request} mutation={mutation} close={close} remembered={remembered} road={road}/>
+    <PositionAssistance authorized driving expiresAt={trip.expires_at} verifyAccess={verify} showSpeed={false}>
+      <TestDrivingBody trip={trip} request={request} mutation={mutation} close={close} fullscreen={fullscreen} remembered={remembered} road={road}/>
     </PositionAssistance>
   </main>, document.body);
 }
 
-function TestDrivingBody({trip, request, mutation, close, remembered, road}: {
-  trip: Trip; request: Request; mutation: Mutation; close: () => void; remembered: (position: number, time: number) => void;
+function TestDrivingBody({trip, request, mutation, close, fullscreen, remembered, road}: {
+  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void; remembered: (position: number, time: number) => void;
   road: ReturnType<typeof usePilotRoad>;
 }) {
   const [now, setNow] = useState(privateNow);
@@ -100,15 +100,18 @@ function TestDrivingBody({trip, request, mutation, close, remembered, road}: {
       {ended && <span>{positionStatus(view)}</span>}
       {saveError && <span>Holdeplassprogresjonen er foreløpig bare registrert på skjermen.</span>}
       {offline && <span>Trafikkavvik kan være utdaterte</span>}
-    </div><button type="button" onClick={close}>Til Dagen din</button></footer>
+    </div><DrivingDeviceStatus/><div className="driving-footer-actions">
+      <DrivingFullscreenButton enter={fullscreen}/><button type="button" onClick={close}>Til Dagen din</button>
+    </div></footer>
   </>;
 }
 
-export function PrivateTestTrip({request, mutation, enabled}: {request: Request; mutation: Mutation; enabled: boolean}) {
+export function PrivateTestTrip({request, mutation, enabled, suspended}: {request: Request; mutation: Mutation; enabled: boolean; suspended: boolean}) {
   const access = useRef({request, mutation});
   access.current = {request, mutation};
   const [trip, setTrip] = useState<Trip | null>(null);
   const [driving, setDriving] = useState(false);
+  const [accessReady, setAccessReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
   const [line, setLine] = useState('');
@@ -129,31 +132,39 @@ export function PrivateTestTrip({request, mutation, enabled}: {request: Request;
   const closeDriving = () => { fullscreen.leave(); setDriving(false); };
   const active = useRef(0);
   useEffect(() => {
-    if (!enabled) { setDriving(false); fullscreen.leave(); return; }
+    if (!enabled || suspended) {
+      setAccessReady(false);
+      if (!enabled) setDriving(false);
+      fullscreen.leave();
+      return;
+    }
     const version = ++active.current;
     void access.current.request('/test-trip').then(value => {
-      if (version === active.current) setTrip(readTrip(value));
+      if (version === active.current) {
+        setTrip(readTrip(value));
+        setAccessReady(true);
+      }
     }).catch(() => {});
     return () => { active.current++; };
-  }, [enabled, fullscreen.leave]);
+  }, [enabled, suspended, fullscreen.leave]);
 
   useEffect(() => {
-    if (!enabled || !open || trip) return;
+    if (!enabled || suspended || !open || trip) return;
     let mounted = true;
     void access.current.request('/test-trip/lines').then(value => {
       if (mounted && Array.isArray(value?.lines)) setLines(value.lines);
     }).catch(() => { if (mounted) setMessage('Feltkatalogen kunne ikke lastes. Åpne valget på nytt.'); });
     return () => { mounted = false; };
-  }, [enabled, open, trip?.id]);
+  }, [enabled, suspended, open, trip?.id]);
 
   useEffect(() => {
-    if (!enabled || !open || !line || trip) return;
+    if (!enabled || suspended || !open || !line || trip) return;
     let mounted = true;
     void access.current.request('/test-trip/variants?line_code=' + encodeURIComponent(line)).then(value => {
       if (mounted && Array.isArray(value?.variants)) setVariants(value.variants);
     }).catch(() => { if (mounted) setMessage('Traseene kunne ikke hentes. Velg linjen på nytt.'); });
     return () => { mounted = false; };
-  }, [enabled, open, line, trip?.id]);
+  }, [enabled, suspended, open, line, trip?.id]);
 
   async function start() {
     if (!selected || ongoing.current) return;
@@ -193,9 +204,9 @@ export function PrivateTestTrip({request, mutation, enabled}: {request: Request;
     finally { ongoing.current = false; setBusy(false); }
   }
 
-  if (!enabled) return null;
+  if (!enabled || suspended) return null;
   return <section className="day-test-trip" aria-label={title}>
-    {driving && trip && <TestDriving key={trip.id} trip={trip} request={request} mutation={mutation} close={closeDriving}
+    {driving && trip && accessReady && <TestDriving key={trip.id} trip={trip} request={request} mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter}
       remembered={(next, time) => setTrip(current => current && current.id === trip.id && next > current.position
         ? {...current, position: next, progress_at: new Date(time).toISOString()} : current)}/>}
     {trip ? <section aria-label="Aktiv testtur">

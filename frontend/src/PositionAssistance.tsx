@@ -2,9 +2,13 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { GpsSpeed, type SpeedReading } from './gpsSpeed';
 import { PositionSource, type PositionConsumer, type PositionReason, type PositionState } from './positionSource';
 import { privateNow } from './privateClock';
+import { useDrivingWakeLock } from './useDrivingWakeLock';
 
 type SourceAccess = {
   source: PositionSource;
+  retry: number;
+  retryPosition?: () => void;
+  wakeUnavailable?: boolean;
   start: (consumer: PositionConsumer, stillWanted?: () => boolean) => Promise<void>;
   stop: (reason: 'off' | 'paused') => void;
 };
@@ -37,7 +41,7 @@ const speedMessage: Record<Extract<SpeedReading, { kind: 'unknown' }>['reason'],
   jump: 'Målingene var ikke sammenhengende.',
 };
 
-function SpeedPanel({ source, start, stop, compact = false }: SourceAccess & {compact?:boolean}) {
+function SpeedPanel({ source, retry, start, stop, compact = false }: SourceAccess & {compact?:boolean}) {
   const [view, setView] = useState<{ state: PositionState; active: boolean }>({
     state: { generation: 0, running: false, reason: 'off' }, active: false,
   });
@@ -79,7 +83,7 @@ function SpeedPanel({ source, start, stop, compact = false }: SourceAccess & {co
     resume();
     document.addEventListener('visibilitychange', resume);
     return () => { current = false; document.removeEventListener('visibilitychange', resume); };
-  }, [source, compact]);
+  }, [source, compact, retry]);
   useEffect(() => {
     if (!compact || view.active || !['gap','clock','timeout','unavailable'].includes(view.state.reason)) return;
     let alive = true;
@@ -87,7 +91,8 @@ function SpeedPanel({ source, start, stop, compact = false }: SourceAccess & {co
     return () => { alive = false; clearTimeout(timer); };
   }, [compact, view.state.reason, view.active]);
   const usable = view.active && speed.kind === 'qualified' && speed.validUntilMono > performance.now();
-  const status = view.active && view.state.reason !== 'invalid' && speed.kind === 'unknown'
+  const status = view.active && !source.measurement && view.state.reason === 'acquiring' ? positionSourceMessage.acquiring
+    : view.active && view.state.reason !== 'invalid' && speed.kind === 'unknown'
     ? speedMessage[speed.reason] : usable ? '' : positionSourceMessage[view.state.reason === 'off' && view.state.running ? 'acquiring' : view.state.reason];
   async function begin() {
     setAttempted(true);
@@ -114,10 +119,12 @@ export function DrivingSpeed() {
   return context && <SpeedPanel {...context} compact/>;
 }
 
-type Props = { authorized: boolean; expiresAt: string; verifyAccess: () => Promise<unknown>; showSpeed?: boolean; children?: ReactNode };
-export function PositionAssistance({ authorized, expiresAt, verifyAccess, showSpeed = true, children }: Props) {
+type Props = { authorized: boolean; expiresAt: string; verifyAccess: () => Promise<unknown>; showSpeed?: boolean; driving?: boolean; children?: ReactNode };
+export function PositionAssistance({ authorized, expiresAt, verifyAccess, showSpeed = true, driving = false, children }: Props) {
   const access = useRef({ authorized, expiresAt, verifyAccess });
   const attempt = useRef(0);
+  const [retry, setRetry] = useState(0);
+  const [accessFailed, setAccessFailed] = useState(false);
   const allowed = () => access.current.authorized && document.visibilityState === 'visible'
     && Date.parse(access.current.expiresAt) > privateNow();
   const [source] = useState(() => new PositionSource({
@@ -138,7 +145,7 @@ export function PositionAssistance({ authorized, expiresAt, verifyAccess, showSp
     function atDeadline() {
       const remaining = Date.parse(expiresAt) - privateNow();
       if (remaining > 0) deadline = setTimeout(atDeadline, Math.min(remaining, 2_147_483_647));
-      else source.stop('access');
+      else { source.stop('access'); setAccessFailed(true); }
     }
     atDeadline();
     return () => clearTimeout(deadline);
@@ -149,13 +156,12 @@ export function PositionAssistance({ authorized, expiresAt, verifyAccess, showSp
     const visibility = () => { if (document.visibilityState !== 'visible') hide(); };
     let pending = false;
     const validation = setInterval(async () => {
-      if (!source.running || pending) return;
-      source.verify();
-      if (!source.running) return;
+      if (pending || !allowed() || (!source.running && !driving)) return;
+      if (source.running) source.verify();
       pending = true;
       const checking = attempt.current;
       try { await access.current.verifyAccess(); }
-      catch { if (attempt.current === checking) { attempt.current++; source.stop('access'); } }
+      catch { if (attempt.current === checking) { attempt.current++; source.stop('access'); setAccessFailed(true); } }
       finally { pending = false; }
     }, 30_000);
     document.addEventListener('visibilitychange', visibility);
@@ -167,22 +173,68 @@ export function PositionAssistance({ authorized, expiresAt, verifyAccess, showSp
       window.removeEventListener('pagehide', hide);
       source.stop('off');
     };
-  }, [source]);
+  }, [source, driving]);
 
   const value: SourceAccess = {
-    source,
+    source, retry,
     async start(consumer, stillWanted) {
       if (!allowed()) { source.stop('access'); return; }
       const generation = attempt.current;
       try { await access.current.verifyAccess(); }
-      catch { if (attempt.current === generation && stillWanted?.() !== false) source.stop('access'); return; }
-      if (attempt.current === generation && allowed() && stillWanted?.() !== false) source.activate(consumer);
+      catch { if (attempt.current === generation && stillWanted?.() !== false) { source.stop('access'); setAccessFailed(true); } return; }
+      if (attempt.current === generation && allowed() && stillWanted?.() !== false) {
+        setAccessFailed(false);
+        source.activate(consumer);
+      }
     },
     stop(reason) { attempt.current++; source.stop(reason); },
   };
+  const wakeUnavailable = useDrivingWakeLock(driving && authorized && !accessFailed, async () => {
+    if (!allowed()) throw Error();
+    await access.current.verifyAccess();
+  });
   if (!authorized) return null;
-  return <PositionContext.Provider value={value}>
+  return <PositionContext.Provider value={{...value, wakeUnavailable, retryPosition: () => setRetry(value => value + 1)}}>
     {showSpeed && <SpeedPanel {...value} />}
     {children}
   </PositionContext.Provider>;
+}
+
+export function DrivingDeviceStatus() {
+  const access = usePositionAssistance();
+  return access && <>
+    {access.wakeUnavailable && <p className="driving-device-status" role="status">Skjermen kan slukne.</p>}
+    {access.retryPosition && <PositionDiagnostics source={access.source} retry={access.retryPosition}/>}
+  </>;
+}
+
+export function DrivingFullscreenButton({enter}: {enter: () => void}) {
+  const visible = () => document.fullscreenEnabled && !document.fullscreenElement;
+  const [needed, setNeeded] = useState(visible);
+  useEffect(() => {
+    const changed = () => setNeeded(visible());
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  return needed ? <button type="button" onClick={enter}>Fullskjerm</button> : null;
+}
+
+function PositionDiagnostics({source, retry}: {source: PositionSource; retry: () => void}) {
+  const [, refresh] = useState(0);
+  useEffect(() => {
+    const update = () => refresh(value => value + 1);
+    const unsubscribe = source.subscribe('speed', { state: update, fix: update });
+    const timer = setInterval(update, 1000);
+    return () => { unsubscribe(); clearInterval(timer); };
+  }, [source]);
+  const fix = source.measurement;
+  const reason = source.status.reason;
+  const failed = ['denied', 'unavailable', 'timeout', 'gap', 'clock', 'access', 'invalid'].includes(reason);
+  return <details className="driving-position-diagnostics">
+    <summary>Posisjonsstatus</summary>
+    <p role="status">{!fix || failed ? positionSourceMessage[reason] :
+      fix.speedAvailable ? 'Posisjonsmåling mottatt.' : 'Posisjon mottatt uten gyldig fart.'}</p>
+    {fix && <p>Første måling etter {(fix.firstMs / 1000).toFixed(1)} s · målingsalder {Math.round((fix.ageMs + performance.now() - fix.receivedMonoMs) / 1000)} s · nøyaktighet ±{Math.round(fix.accuracyM)} m</p>}
+    {failed && <button type="button" onClick={retry}>Prøv posisjon igjen</button>}
+  </details>;
 }

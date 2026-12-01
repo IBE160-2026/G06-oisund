@@ -11,7 +11,7 @@ export type ResourceProps = {
 };
 type Record = { workday_id: string; revision: number; expires_at: string };
 const canonical = (v: any): string => JSON.stringify(v, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
-export type Operation = { operation_id: string; expected_revision: number; activity_id?: string };
+export type Operation = { operation_id: string; expected_revision: number; activity_id?: string; bus_revision?: number; bus_choice?: 'known' | 'unassigned' };
 
 // Private intent and the original uncertain request live only in this mount.
 // Guarded request/mutation wrappers also bind responses to the displayed session.
@@ -88,9 +88,9 @@ export function useWorkdayResource<T extends Record>(props: ResourceProps, resou
     } finally { if (alive.current && version === generation.current) setBusy(false); }
   }
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; generation.current++; lock(false); }; }, [id]);
-  async function send(activityId?: string, lookup = false) {
+  async function send(activityId?: string, lookup = false, startBus?: Pick<Operation, 'bus_revision' | 'bus_choice'>) {
     if (!saved || sending.current || suspended || comparison || !available && !pending || (!pending && resource === 'selection' && !activityId)) return;
-    const operation = pending ?? (rejected ? proposal : null) ?? { operation_id: crypto.randomUUID(), expected_revision: saved.revision, ...(activityId ? { activity_id: activityId } : {}) };
+    const operation = pending ?? (rejected ? proposal : null) ?? { operation_id: crypto.randomUUID(), expected_revision: saved.revision, ...(activityId ? { activity_id: activityId } : {}), ...startBus };
     generation.current++; sending.current = true; unresolved.current = true; lock(true);
     setPending(operation); setProposal(operation); setBusy(true); setMessage('Forsøket er uavklart til svaret er kontrollert.');
     let verifying = false, dispatchRefusal = false;
@@ -114,6 +114,12 @@ export function useWorkdayResource<T extends Record>(props: ResourceProps, resou
     } catch (error: any) {
       if (!alive.current) return;
       if (error?.status === 401) { expired(); return; }
+      if (resource === 'start' && dispatchRefusal && !verifying && !lookup && error?.status === 409
+          && error.apiDetail === 'Bussopplysningene er endret eller må bekreftes.') {
+        adopt(saved);
+        setMessage('Bussopplysningene er endret. Kontroller internnummeret og bekreft skiftstart på nytt.');
+        return;
+      }
       if (dispatchRefusal && !verifying && !lookup && error?.status === 429 && error.apiDetail && Object.keys(error.apiDetail).sort().join() === 'code,message'
         && error.apiDetail.code === resource + '_receipt_capacity' && error.apiDetail.message === 'For mange lagringsforsøk. Vent til tidligere planer utløper.') {
         try {

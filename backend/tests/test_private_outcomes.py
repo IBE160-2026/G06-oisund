@@ -26,7 +26,10 @@ def closing(revision=0, action='ended'):
 
 
 def start(client, plan):
-    reply = client.post('/workdays/' + plan['id'] + '/start', headers=headers(client), json={'operation_id': str(uuid4()), 'expected_revision': 0})
+    path = '/workdays/' + plan['id']
+    bus = client.get(path + '/physical-bus').json()
+    reply = client.post(path + '/start', headers=headers(client), json={'operation_id': str(uuid4()),
+        'expected_revision': 0, 'bus_revision': bus['revision'], 'bus_choice': 'known' if bus['physical_bus'] else 'unassigned'})
     assert reply.status_code == 200
     return reply.json()
 

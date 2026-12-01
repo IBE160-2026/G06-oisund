@@ -4,9 +4,39 @@ from datetime import datetime, timezone
 from uuid import uuid4
 import httpx
 from app.private_storage import database, migrate
-from test_private_access import client, headers, synthetic_only, users, URL
+from test_private_access import client, headers, login, synthetic_only, users, URL
 from test_private_workdays import teardown
 from test_private_selection import opened, body, routes
+
+
+def test_driving_requires_bus_and_resume_is_session_scoped(client, users):
+    _, plan = opened(client, users)
+    identifier = plan['id']
+    path = f'/workdays/{identifier}'
+    assert client.get('/driving-resume').json() == {'workday_id': None, 'revision': 0}
+    legacy = {'operation_id': str(uuid4()), 'expected_revision': 0}
+    assert client.post(path + '/start', headers=headers(client), json=legacy).status_code == 409
+    start = dict(legacy, bus_choice='unassigned', bus_revision=0)
+    assert client.post(path + '/start', headers=headers(client), json=start).status_code == 200
+    assert client.get(path + '/driving-access').status_code == 409
+    pointer = {'workday_id': identifier, 'revision': 0}
+    assert client.post('/driving-resume', headers=headers(client), json=pointer).status_code == 409
+    bus = {'operation_id': str(uuid4()), 'physical_bus': '4210', 'expected_revision': 0}
+    assert client.post(path + '/physical-bus', headers=headers(client), json=bus).status_code == 200
+    assert client.get(path + '/driving-access').status_code == 200
+    saved = client.post('/driving-resume', headers=headers(client), json=pointer)
+    assert saved.json() == dict(pointer, revision=1)
+    assert client.post('/driving-resume', headers=headers(client), json=pointer).status_code == 409
+    with httpx.Client(base_url=URL) as other:
+        assert login(other, users).status_code == 200
+        assert other.get('/driving-resume').json() == {'workday_id': None, 'revision': 0}
+    clear = {'workday_id': None, 'revision': 1}
+    assert client.post('/driving-resume', headers=headers(client), json=clear).json() == dict(clear, revision=2)
+    assert client.post('/driving-resume', headers=headers(client), json=dict(pointer, revision=2)).status_code == 200
+    bus = dict(bus, operation_id=str(uuid4()), physical_bus=None, expected_revision=1)
+    assert client.post(path + '/physical-bus', headers=headers(client), json=bus).status_code == 200
+    assert client.get('/driving-resume').json() == {'workday_id': None, 'revision': 4}
+    assert client.get(path + '/driving-access').status_code == 409
 
 
 def test_legacy_unstarted_selection_then_start_replay_and_second_start(client, users):

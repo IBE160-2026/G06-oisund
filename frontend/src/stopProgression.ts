@@ -31,6 +31,35 @@ const CORRIDOR_MARGIN_M = 45;
 const COMPETITOR_MARGIN_M = 14;
 const MAX_SPEED_MPS = 35;
 
+export function recoveryStop(calls: readonly StopCall[], after: number, fix: PositionFix): StopCall | undefined {
+  if (fix.accuracyM > 25 || calls.some(call => call.position > after && !call.coordinates)) return;
+  const near = calls.filter(call => call.coordinates && distanceMetres(call.coordinates, fix) <= ENTER_RADIUS_M + fix.accuracyM);
+  if (near.length !== 1) return;
+  const call = near[0];
+  if (call.position > after && call.quay_id && call.stop_place_id
+      && !calls.some(other => other !== call && other.quay_id === call.quay_id)
+      && distanceMetres(call.coordinates!, fix) + fix.accuracyM <= ENTER_RADIUS_M) return call;
+}
+
+export class StopRecovery {
+  private candidate?: StopCall;
+  private samples: PositionFix[] = [];
+
+  clear() { this.candidate = undefined; this.samples = []; }
+
+  observe(calls: readonly StopCall[], after: number, fix: PositionFix) {
+    const candidate = recoveryStop(calls, after, fix);
+    const previous = this.samples.at(-1);
+    if (!candidate || candidate !== this.candidate || previous?.generation !== fix.generation
+        || previous && (fix.acquiredAt <= previous.acquiredAt || fix.acquiredAt - previous.acquiredAt >= RAW_FIX_GAP_MS
+        || distanceMetres(previous, fix) > (fix.acquiredAt - previous.acquiredAt) / 1000 * MAX_SPEED_MPS + previous.accuracyM + fix.accuracyM)) this.clear();
+    if (!candidate) return;
+    this.candidate = candidate;
+    this.samples = [...this.samples.filter(sample => fix.acquiredAt - sample.acquiredAt <= WINDOW_MS), fix].slice(-MAX_SAMPLES);
+    return this.samples.length >= 3 && fix.acquiredAt - this.samples[0].acquiredAt >= MIN_SPAN_MS ? candidate : undefined;
+  }
+}
+
 export class StopProgression {
   private state: StopProgress = { assertion: null, estimate: null, stale: false, reason: 'waiting' };
   private samples: PositionFix[] = [];
@@ -42,6 +71,20 @@ export class StopProgression {
   constructor(private readonly calls: readonly StopCall[]) {}
 
   read() { return this.state; }
+
+  supportsTravel() {
+    const at = this.calls.findIndex(call => call.occurrence_id === this.state.estimate?.occurrenceId);
+    const start = this.calls[at]?.coordinates, end = this.calls[at + 1]?.coordinates;
+    const last = this.samples.at(-1);
+    if (!start || !end || !last) return false;
+    const span = distanceMetres(start, end);
+    const corridor = (fix: PositionFix) => distanceMetres(start, fix) + distanceMetres(end, fix)
+      <= span + CORRIDOR_MARGIN_M + fix.accuracyM;
+    const recent = this.samples.slice(-3);
+    const from = recent[0];
+    return recent.length === 3 && recent.every(corridor) && distanceMetres(end, last) < distanceMetres(start, last) + span
+      && distanceMetres(end, from) - distanceMetres(end, last) > Math.max(from.accuracyM, last.accuracyM);
+  }
 
   canFollow(occurrenceId: string) {
     const at = this.calls.findIndex(call => call.occurrence_id === occurrenceId);

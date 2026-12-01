@@ -3,9 +3,10 @@ import { privateNow } from './privateClock';
 import { readStopProjection, usePositionAnchor, type PositionAnchorContinuity, type SavedStopAnchor,
   type StopAuthority, type StopProjection } from './positionAnchorClient';
 
-export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, saved, lock, disabled = false}: {
+export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, saved, lock, disabled = false, preferredStop, manualSelection = false}: {
   authority: StopAuthority; continuity: PositionAnchorContinuity; firstOnly?: boolean;
   saved: (anchor: SavedStopAnchor) => void; lock?: (value: boolean) => void; disabled?: boolean;
+  preferredStop?: string; manualSelection?: boolean;
 }) {
   const [projection, setProjection] = useState<StopProjection>();
   const [selected, setSelected] = useState('');
@@ -22,7 +23,8 @@ export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, 
         const view = readStopProjection(value, scope);
         if (view.terminal || !view.route?.compatible) throw Error();
         setProjection(view);
-        setSelected(view.calls[0]?.occurrence_id ?? '');
+        setSelected(preferredStop && view.calls.some(item => item.occurrence_id === preferredStop)
+          ? preferredStop : manualSelection ? '' : view.calls[0]?.occurrence_id ?? '');
       }).catch(() => { if (mounted) setUnavailable(true); });
     return () => { mounted = false; };
   }, [authority.workdayId, authority.activityId]);
@@ -43,6 +45,7 @@ export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, 
   return <div className={firstOnly ? 'ready-at-stop' : 'day-stop-choice'}>
     {!firstOnly && projection && <label>Holdeplass<select aria-label="Holdeplass" value={selected} disabled={disabled || anchor.pending}
       onChange={event => setSelected(event.target.value)}>
+      {manualSelection && <option value="">Velg hvor du er</option>}
       {projection.calls.map(item => <option key={item.occurrence_id} value={item.occurrence_id}
         disabled={!item.quay_id || !item.stop_place_id}>Stopp {item.position} · {item.name ?? 'Ukjent'}</option>)}
     </select></label>}

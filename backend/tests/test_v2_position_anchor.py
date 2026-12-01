@@ -183,6 +183,13 @@ def test_anchor_handoff_replay_competition_closure_and_expiry(users, monkeypatch
     start(administrator, plan)
     proof = headers(administrator)
     status_before = administrator.get(base + '/recap').json()
+    direct = command(activity_a, first['route']['basis'], 'A-o6', 5, 'manual', DAY_B + 'T00:10:00+01:00', driving=True)
+    switched = administrator.post(anchor, headers=proof, json=direct)
+    assert switched.status_code == 200, switched.text
+    assert administrator.get(base + '/driving-trip').json()['trip'] == {
+        'activity_id': activity_a, 'selection_revision': 6, 'active': True,
+    }
+    assert administrator.get(base + '/recap').json()['outcomes'] == status_before['outcomes']
     closed = administrator.post(base + '/close', headers=proof, json=closing())
     assert closed.status_code == 200, closed.text
     after = administrator.get(anchor).json()

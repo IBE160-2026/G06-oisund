@@ -30,6 +30,7 @@ export function useWorkdayProgress(props: Props) {
   const [review, setReview] = useState<Snapshot | null>(null);
   const alive = useRef(true), sending = useRef(false), current = useRef<Snapshot | null>(null), original = useRef<Command | null>(null), dirty = useRef(false), generation = useRef(0), navigation = useRef(0);
   const title = useRef<HTMLHeadingElement>(null), returnTo = useRef<HTMLElement | null>(null), initiallyOpened = useRef(false);
+  const wasSuspended = useRef(props.suspended);
   const terminal = !!snapshot && ['ended', 'aborted'].includes(snapshot.lifecycle.state);
   function valid(v: any): v is Snapshot {
     if (!keys(v, 'bus,lifecycle,outcomes,plan') || !props.validPlan(v.plan) || v.plan.id !== props.id || JSON.stringify(v.plan.draft) !== JSON.stringify(props.content) || !validLifecycle(v.lifecycle)) return false;
@@ -59,6 +60,10 @@ export function useWorkdayProgress(props: Props) {
     finally { if (alive.current && version === generation.current) setBusy(false); }
   }
   useEffect(() => { alive.current = true; initiallyOpened.current = false; void load(true); const refresh = () => { if (!original.current && !dirty.current) void load(false); }; window.addEventListener('focus', refresh); return () => { alive.current = false; generation.current++; props.lock(false); window.removeEventListener('focus', refresh); }; }, [props.id]);
+  useEffect(() => {
+    if (wasSuspended.current && !props.suspended && !original.current && !dirty.current) void load(false);
+    wasSuspended.current = props.suspended;
+  }, [props.suspended]);
   useEffect(() => { title.current?.focus(); }, [screen]);
   useEffect(() => { dirty.current = Object.keys(proposals).length > 0; props.lock(!!pending || dirty.current); }, [pending, proposals]);
   function propose(id: string, value: Outcome) {

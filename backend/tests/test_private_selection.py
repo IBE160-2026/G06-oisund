@@ -33,7 +33,8 @@ def opened(client, users):
 
 def body(plan, resource, revision=0):
     return {'operation_id': str(uuid4()), 'expected_revision': revision,
-            **({'activity_id': plan['draft']['activities'][revision % len(plan['draft']['activities'])]['id']} if resource == 'selection' else {})}
+            **({'activity_id': plan['draft']['activities'][revision % len(plan['draft']['activities'])]['id']} if resource == 'selection'
+               else {'bus_choice': 'unassigned', 'bus_revision': 0})}
 
 
 def routes(plan, resource):

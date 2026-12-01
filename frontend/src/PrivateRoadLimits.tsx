@@ -187,7 +187,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
     resume();
     document.addEventListener('visibilitychange', resume);
     return () => document.removeEventListener('visibilitychange', resume);
-  }, [driving, source, loadRoad]);
+  }, [driving, source, loadRoad, access?.retry]);
   useEffect(() => {
     if (!driving || active || starting || (!problem && !['gap', 'clock', 'timeout', 'unavailable'].includes(interruption ?? ''))) return;
     const timer = setTimeout(() => { if (document.visibilityState === 'visible') void start(); }, problem ? 15_000 : 3000);

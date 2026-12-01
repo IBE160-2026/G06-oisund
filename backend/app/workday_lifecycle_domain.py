@@ -9,6 +9,8 @@ from .draft_domain import StrictModel
 class StartWorkday(StrictModel):
     operation_id: UUID
     expected_revision: int = Field(ge=0, strict=True)
+    bus_revision: int | None = Field(default=None, ge=0, strict=True)
+    bus_choice: Literal['known', 'unassigned'] | None = None
 
 
 class LifecycleRecord(StrictModel):

@@ -1,7 +1,7 @@
 """Plan-serialized manual start and immutable accepted-operation receipts."""
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
-from . import auth, draft_storage, workday_storage
+from . import auth, draft_storage, workday_bus_storage, workday_storage
 from .private_storage import database
 from .workday_lifecycle_domain import LifecycleRecord
 
@@ -38,7 +38,7 @@ def lookup(request, identifier):
 
 
 def save(request, identifier, body):
-    digest = draft_storage.fingerprint(identifier, body.model_dump(mode='json'))
+    digest = draft_storage.fingerprint(identifier, body.model_dump(mode='json', exclude_none=True))
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
         plan = workday_storage.owned(conn, owner, identifier, request)
@@ -58,6 +58,13 @@ def save(request, identifier, body):
         # Different explicit attempts converge on the immutable first start.
         if body.expected_revision != latest['revision'] and not (latest['state'] == 'active' and body.expected_revision == 0):
             raise HTTPException(409, 'Skiftstatusen er endret. Last inn lagret status.')
+        if latest['state'] == 'confirmed':
+            bus = workday_bus_storage.current(conn, plan)
+            if (body.bus_revision is not None and body.bus_revision != bus['revision']
+                    or body.bus_choice == 'known' and not bus['physical_bus']
+                    or body.bus_choice == 'unassigned' and (bus['physical_bus'] or body.bus_revision is None)
+                    or not bus['physical_bus'] and body.bus_choice != 'unassigned'):
+                raise HTTPException(409, 'Bussopplysningene er endret eller må bekreftes.')
         if conn.execute('SELECT count(*) AS n FROM workday_start_operations WHERE owner=%s AND expires_at > clock_timestamp()', (owner,)).fetchone()['n'] >= 2000:
             raise HTTPException(429, {'code': 'start_receipt_capacity', 'message': 'For mange lagringsforsøk. Vent til tidligere planer utløper.'})
         if latest['state'] == 'confirmed':

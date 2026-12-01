@@ -10,6 +10,7 @@ import { recoverOperation } from './recoverOperation';
 import { NoticeScreens, usePrivateNotices } from './PrivateNotices';
 import { PrivateTrafficNotices } from './PrivateTrafficNotices';
 import { PrivateWorkdayView } from './PrivateWorkdayView';
+import { readDrivingResume } from './drivingResume';
 import { ApprovalRouteReferences, ImportRouteMatches, routeDate, readDraftRoutes, withRouteDirections } from './PrivateRouteReference';
 import { effectiveDuty, activityFactMissing, displayFact, currentUncertainty } from './draftInterpretation';
 
@@ -104,6 +105,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const [deleting, setDeleting] = useState<Deletion | null>(null);
   const deletionRef = useRef<Deletion | null>(null), reading = useRef(0), sendingDeletion = useRef(false);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [resumePlan, setResumePlan] = useState<string>();
   const [items, setItems] = useState<Summary[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -113,6 +115,29 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const reviewRead = useRef<{ selected: string; generation: number } | null>(null);
   const planRead = useRef<{ id: string; generation: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const resumeChecked = useRef(false);
+  useEffect(() => {
+    if (suspended || !workspaceVisible || resumeChecked.current) return;
+    if (screen !== 'upload' || plan) { resumeChecked.current = true; return; }
+    let active = true;
+    const version = presentation.current.version, baseline = reading.current;
+    const valid = () => active && alive.current && reading.current === baseline
+      && presentation.current.version === version && !busLockedRef.current;
+    void (async () => {
+      try {
+        const pointer = readDrivingResume(await request('/driving-resume'));
+        if (!valid()) return;
+        if (!pointer.workday_id) { resumeChecked.current = true; return; }
+        const value = await request('/workdays/' + pointer.workday_id);
+        if (!valid() || !validPlan(value) || value.id !== pointer.workday_id) return;
+        resumeChecked.current = true;
+        setResumePlan(value.id);
+        setPlan(value);
+        showPlan();
+      } catch { /* A manual plan can still be opened from the list. */ }
+    })();
+    return () => { active = false; };
+  }, [suspended, workspaceVisible, screen, plan]);
   const selected = saved ? saved.id + ':' + saved.revision : '';
   useEffect(() => { availabilityRef.current = { bus: true, start: true }; setPlanAvailable(true); }, [plan?.id, planOpen]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -263,6 +288,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   }
   async function reopen(id: string) {
     if (busLockedRef.current) return;
+    setResumePlan(undefined);
     const openingScreen = presentation.current.version;
     const generation = ++reading.current;
     const read = { id, generation }; planRead.current = read;
@@ -370,7 +396,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     </div>
     <div hidden={screen === 'plan' && noticeReaderOpen}><NoticeScreens visible={screen !== 'plan' || !noticeReaderOpen} notices={notices} serviceDate={plan?.draft.service_date ?? null} back={() => notices.navigate('day')} /></div>
 
-    {plan && <PrivateWorkdayView validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={screen !== 'plan' || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
+    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={screen !== 'plan' || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
     {plan && screen === 'plan' && busLocked && <button disabled={busy || suspended || !!deleting || !!pending} onClick={() => void abandonMissingPlan()}>Oppgi uavklart forsøk og lukk planen</button>}
     <div hidden={screen !== 'plan'}>{deleting && <div className="controls"><button disabled={busy || suspended} onClick={() => void remove()}>Prøv samme sletting igjen</button><button disabled={busy || suspended} onClick={() => void remove(true)}>Kontroller slettingen</button></div>}</div>
     <div hidden={screen !== 'upload' && (screen !== 'plan' || !!plan) || notices.screen !== 'day'}>

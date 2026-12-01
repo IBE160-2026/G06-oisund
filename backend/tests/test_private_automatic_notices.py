@@ -483,7 +483,8 @@ def test_private_replay_revision_isolation_manual_and_expiry(client, users, fixt
     assert client.get('/notices/' + record['id']).json() == ended
     assert client.get('/workdays/' + plan['id'] + '/selection').json() == initial
     parent = '/workdays/' + plan['id']
-    assert client.post(parent + '/start', headers=headers(client), json={'operation_id': str(uuid4()), 'expected_revision': 0}).status_code == 200
+    assert client.post(parent + '/start', headers=headers(client), json={'operation_id': str(uuid4()),
+        'expected_revision': 0, 'bus_revision': 0, 'bus_choice': 'unassigned'}).status_code == 200
     assert client.post(parent + '/close', headers=headers(client), json={'operation_id': str(uuid4()), 'expected_revision': 1,
                        'expected_outcome_revision': 0, 'action': 'ended'}).status_code == 200
     assert get(client, plan)['lifecycle']['state'] == 'ended'

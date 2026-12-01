@@ -13,6 +13,11 @@ def current(conn, plan):
             'revision': bus['revision'] if bus else 0, 'expires_at': plan['expires_at']}
 
 
+def require_known(conn, plan):
+    if current(conn, plan)['physical_bus'] is None:
+        raise HTTPException(409, 'Registrer bussens internnummer før kjøring.')
+
+
 def read(request, identifier):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
@@ -59,6 +64,8 @@ def save(request, identifier, body):
         if conn.execute('SELECT count(*) AS n FROM workday_bus_operations WHERE owner=%s AND expires_at > clock_timestamp()', (owner,)).fetchone()['n'] >= 2000:
             raise HTTPException(429, {'code': 'bus_receipt_capacity', 'message': 'For mange lagringsforsøk. Vent til tidligere planer utløper.'})
         value = normalize_bus(body.physical_bus)
+        if value is None:
+            conn.execute('UPDATE session_driving_resume SET workday_id=NULL, revision=revision+1 WHERE workday_id=%s', (identifier,))
         row = conn.execute('INSERT INTO workday_buses(workday_id,physical_bus,revision) SELECT id,%s,1 FROM workdays WHERE id=%s AND expires_at > clock_timestamp() '
                            'ON CONFLICT(workday_id) DO UPDATE SET physical_bus=EXCLUDED.physical_bus,revision=workday_buses.revision+1 RETURNING revision', (value, identifier)).fetchone()
         if not row:

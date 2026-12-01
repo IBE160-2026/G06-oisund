@@ -32,6 +32,9 @@
   background: var(--drive-bg);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
+.driving-device-status, .driving-position-diagnostics { font-size: .9rem; margin: .25rem 0; color: var(--drive-secondary); }
+.driving-trip-recovery { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.driving-trip-recovery .driving-content { flex: 1; }
 .night .driving-view {
   --drive-bg: #101010;
   --drive-text: #eaeaea;

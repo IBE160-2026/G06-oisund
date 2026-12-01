@@ -540,6 +540,6 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
     </div></fieldset>
     </section>
     <PrivateConfirmation sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
-    <PrivateTestTrip request={request} mutation={mutation} enabled={workspaceVisible && !suspended && (screen === 'upload' || screen === 'plan')}/>
+    <PrivateTestTrip request={request} mutation={mutation} suspended={suspended} enabled={workspaceVisible && (screen === 'upload' || screen === 'plan')}/>
   </div>;
 }

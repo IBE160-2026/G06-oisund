@@ -140,6 +140,7 @@ export class RoadLimits {
   private previous: PositionFix | null = null;
   private recent: PositionFix[] = [];
   private window: Anchor[] = [];
+  private consensus: { fix: PositionFix; kmh: number }[] = [];
   private reading: RoadReading = unknown('waiting');
   private establishedLimit: number | null = null;
   private warningId: string | null = null;
@@ -158,6 +159,7 @@ export class RoadLimits {
     this.previous = null;
     this.recent = [];
     this.window = [];
+    this.consensus = [];
     this.establishedLimit = null;
     this.warningId = null;
     this.wentOffPath = false;
@@ -213,6 +215,24 @@ export class RoadLimits {
     return false;
   }
 
+  private directionIndependent(candidates: Match[], fix: PositionFix, radius: number): RoadReading {
+    const limit = candidates[0]?.edge.kmh;
+    const touches = (edge: Edge, node: string, remaining: number) =>
+      remaining <= 0 || candidates.some(({ edge: other }) => other.id !== edge.id
+        && other.kmh === limit && other.length >= remaining
+        && (other.from === node && other.to !== edge.from && other.to !== edge.to
+          || other.to === node && other.from !== edge.from && other.from !== edge.to));
+    if (limit == null || candidates.some(({ edge, offset }) => edge.kmh !== limit
+      || !touches(edge, edge.from, radius - offset) || !touches(edge, edge.to, radius - (edge.length - offset)))) {
+      this.consensus = [];
+      return unknown(limit == null && candidates.length ? 'unverified' : 'uncertain');
+    }
+    this.consensus = [...this.consensus.filter(point => point.kmh === limit
+      && fixAge(point.fix, fix.receivedMonoMs) <= FIX_AGE_MS), { fix, kmh: limit }].slice(-12);
+    if (this.consensus.length < 3 || fix.acquiredAt - this.consensus[0].fix.acquiredAt < 2_000) return unknown('waiting');
+    return { current: { kmh: limit }, next: { reason: 'uncertain' } };
+  }
+
   receive(fix: PositionFix, wall = fix.receivedWallMs): RoadReading {
     const mono = fix.receivedMonoMs;
     if (!this.isFresh(wall)) return this.reset('source');
@@ -236,6 +256,7 @@ export class RoadLimits {
     }
     const direction = directionFrom ? bearing(directionFrom, fix) : null;
     const prior = this.window.at(-1);
+    const plausible: Match[] = [];
     const candidates: Match[] = [];
     const longitudeScale = EARTH_METRES_PER_DEGREE * Math.cos(fix.latitude * Math.PI / 180);
     const lonRange = radius / longitudeScale;
@@ -245,15 +266,18 @@ export class RoadLimits {
           || south > fix.latitude + latRange || north < fix.latitude - latRange) continue;
       const candidate = projected(edge, fix, longitudeScale);
       if (!candidate || candidate.lateral > radius) continue;
+      plausible.push(candidate);
       if (direction !== null && !compatibleDirection(direction, candidate.tangent)) continue;
       if (prior && !this.coherent(prior, candidate, travel + 2 * radius, radius)) continue;
       candidates.push(candidate);
     }
+    const withoutDirection = this.manifest.profile === 'NVDB-AREA-1'
+      ? this.directionIndependent(plausible, fix, radius) : unknown('uncertain');
     if (candidates.length !== 1 || direction === null && !prior && previous !== null) {
       this.window = [];
       this.warningId = null;
       this.directed = false;
-      return (this.reading = unknown('uncertain'));
+      return (this.reading = withoutDirection);
     }
     const match = candidates[0];
     if (direction !== null) this.directed = true;
@@ -261,7 +285,7 @@ export class RoadLimits {
     this.window.push({ fix, match });
     this.window = this.window.filter(point => fixAge(point.fix, mono) <= FIX_AGE_MS).slice(-12);
     if (!this.directed || this.window.length < 3 || fix.acquiredAt - this.window[0].fix.acquiredAt < 2_000) {
-      return (this.reading = unknown('waiting'));
+      return (this.reading = this.directed || this.manifest.profile !== 'NVDB-AREA-1' ? unknown('waiting') : withoutDirection);
     }
     if (match.edge.kmh === null || match.offset - radius < 0 || match.offset + radius > match.edge.length) {
       this.warningId = null;

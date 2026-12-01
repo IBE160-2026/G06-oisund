@@ -1,4 +1,5 @@
-export const POSITION_OPTIONS: PositionOptions = { maximumAge: 0, enableHighAccuracy: true, timeout: 10_000 };
+export const FIRST_FIX_TIMEOUT_MS = 30_000;
+export const POSITION_OPTIONS: PositionOptions = { maximumAge: 0, enableHighAccuracy: true, timeout: FIRST_FIX_TIMEOUT_MS };
 export const RAW_FIX_GAP_MS = 10_000;
 const CLOCK_DRIFT_MS = 1_000;
 
@@ -55,10 +56,14 @@ export class PositionSource {
   private gapDeadline = 0;
   private clockOffset = 0;
   private previousTimestamp = -Infinity;
+  private startedAt = 0;
+  private diagnostics: { firstMs: number; receivedMonoMs: number; ageMs: number; accuracyM: number; speedAvailable: boolean } | null = null;
 
   constructor(private readonly options: SourceOptions) {}
 
   get running() { return this.value.running; }
+  get status() { return this.value; }
+  get measurement() { return this.diagnostics; }
 
   subscribe(consumer: PositionConsumer, observer: Observer) {
     this.observers.set(observer, consumer);
@@ -82,8 +87,10 @@ export class PositionSource {
     const generation = this.value.generation + 1;
     const mono = this.options.clock.monotonic();
     this.clockOffset = this.options.clock.wall() - mono;
-    this.gapDeadline = mono + RAW_FIX_GAP_MS;
+    this.startedAt = mono;
+    this.gapDeadline = mono + FIRST_FIX_TIMEOUT_MS;
     this.previousTimestamp = -Infinity;
+    this.diagnostics = null;
     this.report('acquiring', true, generation);
     this.scheduleGap();
     try {
@@ -111,6 +118,7 @@ export class PositionSource {
     clearTimeout(this.timer);
     this.requested.clear();
     this.previousTimestamp = -Infinity;
+    this.diagnostics = null;
     this.gapDeadline = 0;
     const generation = this.value.generation + 1;
     this.report(reason, false, generation);
@@ -127,7 +135,7 @@ export class PositionSource {
     const wall = this.options.clock.wall();
     if (!this.options.allowed()) this.stop('access');
     else if (Math.abs(wall - mono - this.clockOffset) > CLOCK_DRIFT_MS) this.stop('clock');
-    else if (mono >= this.gapDeadline) this.stop('gap');
+    else if (mono >= this.gapDeadline) this.stop(this.diagnostics ? 'gap' : 'timeout');
   }
 
   private scheduleGap() {
@@ -162,6 +170,9 @@ export class PositionSource {
       heading: validNumber(coordinates.heading, 0, 360) && coordinates.heading < 360 ? coordinates.heading : null,
     };
     this.gapDeadline = mono + RAW_FIX_GAP_MS - (wall - timestamp);
+    this.diagnostics = { firstMs: this.diagnostics?.firstMs ?? mono - this.startedAt,
+      receivedMonoMs: mono, ageMs: wall - timestamp, accuracyM: coordinates.accuracy,
+      speedAvailable: fix.speedMps !== null && fix.speedMps <= 55.56 };
     this.scheduleGap();
     if (this.value.reason === 'invalid') this.report('acquiring');
     this.observers.forEach((consumer, observer) => {

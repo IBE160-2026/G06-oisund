@@ -129,6 +129,8 @@ ikke blindt mot en mulig nyere database.
 
 Rollback krever allerede bygde images og identiske eller uttrykkelig kompatible private migreringsfiler. Migrering 027 legger bare til et valgfritt geografifelt og er godkjent for app-rollback til samme migreringssett uten 027. Ved slik rollback blir allerede lagret geografi i databasen.
 Migrering 028 legger til to tabeller for eksplisitt turvalg og testtur. Tilbakeføring til forrige appbilde lar disse tabellene ligge, slik at en ny utrulling kan lese lagret turvalg igjen. Ved skjemaendring kreves egen vurdering av gjenoppretting og data skrevet etter backup.
+
+Migrering 029 legger til en øktbundet gjenopptakspeker. App-rollback kan beholde tabellen og dens data. Den tidligere appversjonen bestod helsesjekk og oppstart mot et isolert 029-skjema med bevarte arbeidsdager.
 Ved en verifisert feil i sluttdato på et registrert avvik kan operatøren bruke
 `bussassistentctl repair-notice-validity <id> <gammel-sluttid> <korrigert-sluttid|unknown>`
 etter en verifisert backup. Kommandoen krever nøyaktig lagret sluttid, treffer én rad og
