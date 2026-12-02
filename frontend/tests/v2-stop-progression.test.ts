@@ -44,6 +44,26 @@ function approach(engine: StopProgression, time: number, from: Letter, to: Lette
     points[from].longitude + part * (points[to].longitude - points[from].longitude), { generation })));
 }
 
+test('X43 recovery at UiT/Planetariet permits normal progression for the next two stops', () => {
+  const calls = (['B', 'C', 'E', 'F', 'G'] as const).map((letter, index) => ({
+    ...call('X43', index + 1, letter),
+    name: ['Kvaløysletta terminal', 'Bo-i-Nord', 'UiT/Planetariet', 'Neste stopp 1', 'Neste stopp 2'][index],
+  }));
+  const engine = new StopProgression(calls);
+  engine.choose('X43-o1', base, 0);
+  engine.bind(1);
+  engine.interrupt();
+  const recovery = new StopRecovery();
+  const sample = (ms: number) => fix(ms, points.E.latitude, points.E.longitude, {generation: 2});
+  const observations = [21000, 24000, 27000].map(ms => recovery.observe(calls, 1, sample(ms)));
+  assert.equal(engine.read().estimate?.occurrenceId, 'X43-o1');
+  assert.equal(observations[2]?.name, 'UiT/Planetariet');
+  assert.equal(engine.choose(observations[2]!.occurrence_id, base + 27000, 27000), true);
+  engine.bind(2);
+  assert.equal(approach(engine, 50000, 'E', 'F', 2).at(-1)?.occurrenceId, 'X43-o4');
+  assert.equal(approach(engine, 65000, 'F', 'G', 2).at(-1)?.occurrenceId, 'X43-o5');
+});
+
 test('start uses the selected occurrence and only coherent departure/approach advances one occurrence', () => {
   const engine = new StopProgression(tripA);
   assert.equal(engine.choose('A-o1', base, 0), false);

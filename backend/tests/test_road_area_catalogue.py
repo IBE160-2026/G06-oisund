@@ -81,6 +81,7 @@ def test_area_uses_only_current_oslo_date_and_latest_observation(clocked_area, u
         publish(today, observed, observed, source, {'tromsoya': expired})
         result = client.get('/road-areas/tromsoya').json()
         assert result['confirmed'] == 0
+        assert result['sourceIssue'] == 'nvdb-stale'
         assert result['manifest']['packages'][0]['edges'] == [{'kmh': None}]
         assert datetime.fromisoformat(result['manifest']['validUntil']).date() == today + timedelta(days=1)
 
@@ -93,6 +94,32 @@ def test_area_uses_only_current_oslo_date_and_latest_observation(clocked_area, u
     finally:
         with database() as conn:
             conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', (revisions,))
+
+
+def test_stale_road_situation_explains_unconfirmed_registered_limits(clocked_area, users, monkeypatch):
+    from app import road_area_api
+
+    client, now = clocked_area
+    assert login(client, users).status_code == 200
+    revision = uuid4().hex * 2
+    stamp = now - timedelta(minutes=2)
+    end = now + timedelta(hours=1)
+    source = {'sha256': revision, 'revision': revision}
+    manifest = {'id': 'tromsoya', 'revision': revision, 'registeredInteriors': True,
+                'checkedAt': stamp.isoformat(), 'retrievedAt': stamp.isoformat(), 'validUntil': end.isoformat(),
+                'packages': [{'edges': [{'id': 'bridge', 'kmh': None, 'registeredKmh': 60}]}]}
+    try:
+        publish(now.date(), stamp, stamp, source, {'tromsoya': manifest})
+        monkeypatch.setattr(road_area_api, 'relevant_situations', lambda *_: ([], None, None))
+        stale = client.get('/road-areas/tromsoya').json()
+        assert stale['sourceIssue'] == 'situation-stale' and stale['confirmed'] == 0
+        monkeypatch.setattr(road_area_api, 'relevant_situations', lambda *_: ([], now + timedelta(minutes=4), None))
+        fresh = client.get('/road-areas/tromsoya').json()
+        assert 'sourceIssue' not in fresh
+        assert fresh['manifest']['packages'][0]['edges'][0]['kmh'] == 60
+    finally:
+        with database() as conn:
+            conn.execute('DELETE FROM public_road_area_versions WHERE revision=%s', (revision,))
 
 
 def test_pilot_chooses_a_coherent_publication_and_connects_area_edges(clocked_area, users, monkeypatch):

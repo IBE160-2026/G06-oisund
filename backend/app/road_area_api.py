@@ -117,7 +117,8 @@ def road_area(area: Area, request: Request):
     manifest.pop('situationBounds', None)
     legacy_review = 'temporaryBoundaries' not in manifest and isinstance(row['review'], dict)
     boundaries = manifest.pop('temporaryBoundaries', ())
-    registered_ready = bool(manifest.pop('registeredInteriors', False) and lease)
+    has_registered_limits = manifest.pop('registeredInteriors', False)
+    registered_ready = bool(has_registered_limits and lease)
     manifest['revision'] = effective_revision(row['revision'], current_situations, boundaries, now, registered_ready,
                                               upcoming, legacy_review)
     review = row['review'] or {}
@@ -143,6 +144,7 @@ def road_area(area: Area, request: Request):
             edge['kmh'] = None
             edge.pop('confirmedTransitions', None)
     confirmed = sum(edge['kmh'] is not None for edge in edges)
+    source_issue = 'situation-stale' if has_registered_limits and not lease and not confirmed else None
     if confirmed:
         checked, observed, valid_until = (datetime.fromisoformat(manifest[key]) for key in ('checkedAt', 'retrievedAt', 'validUntil'))
         if not (timedelta() <= now - checked <= timedelta(days=1)
@@ -151,6 +153,7 @@ def road_area(area: Area, request: Request):
                 edge['kmh'] = None
                 edge.pop('confirmedTransitions', None)
             confirmed = 0
+            source_issue = 'nvdb-stale'
         else:
             next_boundary = next((datetime.fromisoformat(value) for value in boundaries
                                   if datetime.fromisoformat(value) > now), None)
@@ -159,7 +162,8 @@ def road_area(area: Area, request: Request):
                 manifest['situationLeaseUntil'] = lease.isoformat()
     if not confirmed and 'validUntil' in manifest:
         manifest['validUntil'] = datetime.combine(day + timedelta(days=1), time(), OSLO).isoformat()
-    response = JSONResponse({'status': 'qualified', 'manifest': manifest, 'confirmed': confirmed},
+    response = JSONResponse({'status': 'qualified', 'manifest': manifest, 'confirmed': confirmed,
+                             **({'sourceIssue': source_issue} if source_issue else {})},
                             headers={'Vary': 'Accept-Encoding'})
     encodings = request.headers.get('accept-encoding', '').lower().split(',')
     # This response contains only public road data and no session or owner fields.

@@ -56,6 +56,28 @@ def test_incomplete_or_stale_receipt_is_rejected():
         parse(value)
 
 
+def test_same_record_can_publish_distinct_restriction_and_exception_features():
+    first = snapshot()['features'][0] | {'id': 'public-feature-1'}
+    second = deepcopy(first)
+    second['id'] = 'public-feature-2'
+    second['properties']['forVehicleOnlyValidFor'] = 'emergencyServices'
+    second['geometry']['coordinates'] = [[18.925, 69.668], [18.947, 69.646]]
+    value = snapshot() | {'numberMatched': 2, 'numberReturned': 2, 'totalFeatures': 2,
+                          'features': [first, second]}
+    records = parse(value)['events']
+    assert len({event['record'] for event in records}) == 2
+    assert len({event['revision'] for event in records}) == 2
+    assert all(event['record'] != first['properties']['recordId'] for event in records)
+    assert parse(value | {'features': [second, first]})['events'] == records
+    second['id'] = first['id']
+    with pytest.raises(ValueError, match='invalid identity'):
+        parse(value)
+    second['id'] = 'public-feature-2'
+    second['properties']['situationId'] = 'different-situation'
+    with pytest.raises(ValueError, match='invalid identity'):
+        parse(value)
+
+
 def test_reported_line_excludes_distant_roads_inside_its_box():
     event, = parse(snapshot())['events']
     assert situations.affects_edge(event, 'FV862', [[18.926, 69.666], [18.927, 69.666]])

@@ -152,18 +152,41 @@ def parse(raw, header_date, now):
             or count != len(features) or count != value.get('numberReturned') or count != value.get('totalFeatures')
             or value.get('crs') != {'type': 'name', 'properties': {'name': 'urn:ogc:def:crs:EPSG::4326'}}):
         raise ValueError('DATEX snapshot is incomplete or has the wrong spatial reference')
-    IDs = set()
+    identities = {}
+    for feature in features:
+        properties = feature['properties']
+        record, situation = properties['recordId'], properties['situationId']
+        if (feature.get('type') != 'Feature' or properties.get('@featureType') != 'geoJsonSituationSimple'
+                or not all(isinstance(item, str) and 0 < len(item) <= 180 and item.isprintable()
+                           for item in (record, situation))):
+            raise ValueError('DATEX feature has an invalid identity')
+        identities.setdefault(record, []).append((situation, feature.get('id')))
+    split_records = set()
+    for record, parts in identities.items():
+        if len(parts) == 1:
+            continue
+        feature_ids = [identifier for _, identifier in parts]
+        if (len({situation for situation, _ in parts}) != 1
+                or not all(isinstance(identifier, str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,180}', identifier)
+                           for identifier in feature_ids)
+                or len(set(feature_ids)) != len(parts)):
+            raise ValueError('DATEX feature has an invalid identity')
+        split_records.add(record)
+    event_ids = set()
     events = []
     snapshot_budget = GeometryBudget(MAX_SNAPSHOT_POINTS)
     payload_digest = sha256(raw).hexdigest()
     for feature in features:
         properties = feature['properties']
         record, situation = properties['recordId'], properties['situationId']
-        if (feature.get('type') != 'Feature' or properties.get('@featureType') != 'geoJsonSituationSimple'
-                or not all(isinstance(item, str) and 0 < len(item) <= 180 and item.isprintable() for item in (record, situation))
-                or record in IDs):
+        if record in split_records:
+            # Distinct publisher features can describe restrictions and exceptions
+            # for the same record. Preserve both and require separate reviews.
+            key = json.dumps([situation, record, feature['id']], ensure_ascii=False)
+            record = 'feature:' + sha256(key.encode()).hexdigest()
+        if record in event_ids:
             raise ValueError('DATEX feature has an invalid identity')
-        IDs.add(record)
+        event_ids.add(record)
         geometry = feature.get('geometry')
         bbox = None
         linework = None

@@ -1,11 +1,13 @@
 import os
 from datetime import date
+from uuid import uuid4
 
 import pytest
 from psycopg.types.json import Jsonb
 
 from app.private_storage import database
 from app.test_trip_api import ranked_variants
+from test_private_access import client, headers, login, synthetic_only, users
 
 
 @pytest.mark.skipif(os.environ.get('APP_MODE') != 'private-local', reason='Requires PostgreSQL')
@@ -42,3 +44,41 @@ def test_test_trip_variants_rank_unique_stop_sequences_by_departures():
         (short, 'inbound', 'special'),
     ]
     assert all(r['service_date'] == date(2026, 12, 5) for r in routes)
+
+
+def test_x43_confirmed_stop_replaces_progress_and_rejects_a_late_write(client, users):
+    trip = str(uuid4())
+    day = '2026-12-02'
+    stops = ['Kvaløysletta terminal', 'Bo-i-Nord', 'UiT/Planetariet', 'Oppfølgingsstopp 1', 'Oppfølgingsstopp 2']
+    reference = {'activity_id': trip, 'service_date': day, 'decision_revision': 1, 'journey_id': 'FIX:X43',
+                 'pattern_id': 'FIX:Inbound', 'status': 'compatible', 'direction': 'inbound', 'headsign': 'Breivika',
+                 'start_position': 1, 'end_position': len(stops), 'provenance': {'sha256': 'b' * 64},
+                 'calls': [{'position': n, 'occurrence_id': f'X43-{n}', 'name': stop,
+                            'scheduled_stop_point_id': f'FIX:P:{n}', 'stop_place_id': f'NSR:StopPlace:{9500+n}',
+                            'quay_id': f'NSR:Quay:{9500+n}',
+                            'arrival': {'utc': f'{day}T07:00:00Z', 'calendar_time': f'{day}T08:00:00+01:00'}}
+                           for n, stop in enumerate(stops, 1)]}
+    with database() as conn:
+        conn.execute('INSERT INTO private_test_trips VALUES (%s,%s,%s,%s,%s,clock_timestamp(),'
+                     "clock_timestamp()+interval '1 day')", (users[1][0], trip, 'X43', Jsonb(reference), 1))
+    assert login(client, users, 1).status_code == 200
+    assert client.post('/test-trip/reanchor', headers=headers(client), json={
+        'id': trip, 'occurrence_id': 'X43-3', 'expected_progress_at': '2026-12-02T07:00:00Z'}).status_code == 404
+    assert login(client, users).status_code == 200
+    initial = client.get('/test-trip').json()['trip']
+    correction = {'id': trip, 'occurrence_id': 'X43-3', 'expected_progress_at': initial['progress_at']}
+    assert client.post('/test-trip/reanchor', headers=headers(client),
+                       json=correction | {'occurrence_id': 'other-route'}).status_code == 422
+    saved = client.post('/test-trip/reanchor', headers=headers(client), json=correction)
+    assert saved.status_code == 200, saved.text
+    current = saved.json()['trip']
+    assert current['id'] == trip and current['position'] == 3
+    assert client.post('/test-trip/progress', headers=headers(client), json={
+        'id': trip, 'position': 4, 'expected_progress_at': initial['progress_at']}).status_code == 409
+    for position in (4, 5):
+        accepted = client.post('/test-trip/progress', headers=headers(client), json={
+            'id': trip, 'position': position, 'expected_progress_at': current['progress_at']})
+        assert accepted.status_code == 200, accepted.text
+        current = accepted.json()
+        assert current['position'] == position
+    assert client.get('/test-trip').json()['trip']['position'] == 5

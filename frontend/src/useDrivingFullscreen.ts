@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export function useDrivingFullscreen() {
   const request = useRef<Promise<void> | null>(null);
+  const [wanted, setWanted] = useState(false);
 
   function enter() {
+    setWanted(true);
     const root = document.documentElement;
     if (document.fullscreenElement || !document.fullscreenEnabled || !root.requestFullscreen) return;
     // Call inside the button event, before the server round trip consumes activation.
@@ -12,7 +14,7 @@ export function useDrivingFullscreen() {
     void attempt.catch(() => { if (request.current === attempt) request.current = null; });
   }
 
-  const leave = useCallback(() => {
+  const release = useCallback(() => {
     const attempt = request.current;
     request.current = null;
     if (!attempt) return;
@@ -21,6 +23,7 @@ export function useDrivingFullscreen() {
     }).catch(() => {});
   }, []);
 
-  useEffect(() => leave, [leave]);
-  return { enter, leave };
+  const leave = useCallback(() => { setWanted(false); release(); }, [release]);
+  useEffect(() => release, [release]);
+  return { enter, leave, wanted };
 }

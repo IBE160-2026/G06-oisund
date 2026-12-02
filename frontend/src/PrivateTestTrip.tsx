@@ -35,8 +35,9 @@ function readTrip(value: any): Trip | null {
   return trip;
 }
 
-function TestDriving({trip, request, mutation, close, fullscreen, remembered}: {
-  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void; remembered: (position: number, time: number) => void;
+function TestDriving({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized}: {
+  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void;
+  restoreFullscreen: boolean; synchronized: (trip: Trip) => void;
 }) {
   const road = usePilotRoad(request);
   const verify = async () => {
@@ -45,19 +46,27 @@ function TestDriving({trip, request, mutation, close, fullscreen, remembered}: {
   };
   return createPortal(<main className="driving-view" aria-label="Kjørevisning for testtur" data-test-trip-id={trip.id}>
     <PositionAssistance authorized driving expiresAt={trip.expires_at} verifyAccess={verify} showSpeed={false}>
-      <TestDrivingBody trip={trip} request={request} mutation={mutation} close={close} fullscreen={fullscreen} remembered={remembered} road={road}/>
+      <TestDrivingBody trip={trip} request={request} mutation={mutation} close={close} fullscreen={fullscreen}
+        restoreFullscreen={restoreFullscreen} synchronized={synchronized} road={road}/>
     </PositionAssistance>
   </main>, document.body);
 }
 
-function TestDrivingBody({trip, request, mutation, close, fullscreen, remembered, road}: {
-  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void; remembered: (position: number, time: number) => void;
+function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized, road}: {
+  trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void;
+  restoreFullscreen: boolean; synchronized: (trip: Trip) => void;
   road: ReturnType<typeof usePilotRoad>;
 }) {
   const [now, setNow] = useState(privateNow);
   const [saveError, setSaveError] = useState(false);
-  const unsaved = useRef<{position: number; time: number} | null>(null);
+  const unsaved = useRef<number | null>(null);
+  const confirmedAt = useRef(trip.progress_at);
   const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [selectedStop, setSelectedStop] = useState<string>();
+  const choosing = useRef(false);
+  choosing.current = selectedStop !== undefined;
+  const [correctionMessage, setCorrectionMessage] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -67,26 +76,61 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, remembered
   const {entries, offline} = useDriverNotices(trip.id, trip.id, request, '/test-trip/' + trip.id + '/notices');
   async function saveProgress() {
     const progress = unsaved.current;
-    if (!progress || busy.current) return;
+    if (!progress || busy.current || choosing.current) return;
     busy.current = true;
+    setSaving(true);
     try {
-      const value = await mutation('/test-trip/progress', {id: trip.id, position: progress.position});
-      if (value?.id !== trip.id || value.position < progress.position) throw Error();
+      const value = await mutation('/test-trip/progress', {
+        id: trip.id, position: progress, expected_progress_at: confirmedAt.current,
+      });
+      if (value?.id !== trip.id || value.position < progress || !Number.isFinite(Date.parse(value.progress_at))) throw Error();
+      confirmedAt.current = value.progress_at;
       if (unsaved.current === progress) unsaved.current = null;
-      remembered(value.position, progress.time);
       setSaveError(false);
-    } catch { setSaveError(true); }
-    finally { busy.current = false; }
+    } catch {
+      setSaveError(true);
+      try {
+        const current = readTrip(await request('/test-trip'));
+        if (current?.id === trip.id && current.progress_at !== confirmedAt.current) synchronized(current);
+      } catch {}
+    } finally { busy.current = false; setSaving(false); }
   }
   const start = trip.calls[trip.position - 1];
   const view = useStopTracking(trip.calls, start && {
     occurrenceId: start.occurrence_id, basis: 'manual', evidenceAt: Date.parse(trip.progress_at),
-  }, (estimate, call) => {
-    unsaved.current = {position: call.position, time: estimate.evidenceAt};
+  }, (_, call) => {
+    unsaved.current = call.position;
     void saveProgress();
   });
   useEffect(() => { const timer = window.setInterval(() => void saveProgress(), 3000); return () => window.clearInterval(timer); });
+  async function confirmStop() {
+    const call = trip.calls.find(item => item.occurrence_id === selectedStop);
+    if (busy.current || !call?.quay_id || !call.stop_place_id) return;
+    busy.current = true;
+    setSaving(true);
+    setCorrectionMessage('');
+    const expected = confirmedAt.current;
+    try {
+      const current = readTrip(await mutation('/test-trip/reanchor', {
+        id: trip.id, occurrence_id: call.occurrence_id, expected_progress_at: expected,
+      }));
+      if (current?.id !== trip.id || current.position !== call.position || current.progress_at === expected) throw Error();
+      unsaved.current = null;
+      synchronized(current);
+    } catch {
+      try {
+        const current = readTrip(await request('/test-trip'));
+        if (current?.id === trip.id && current.progress_at !== expected) {
+          unsaved.current = null;
+          synchronized(current);
+          return;
+        }
+      } catch {}
+      setCorrectionMessage('Holdeplassen kunne ikke bekreftes. Kontroller valget og prøv igjen.');
+    } finally { busy.current = false; setSaving(false); }
+  }
   const ended = view.position === trip.calls.at(-1)?.position;
+  const suggestion = view.recovery?.suggestion;
   return <>
     <div className="driving-topline"><strong>{title}</strong><time dateTime={new Date(now).toISOString()}>{drivingClock.format(now)}</time></div>
     <div className="driving-orientation">
@@ -94,14 +138,34 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, remembered
         <div><h1 ref={heading} tabIndex={-1}>{trip.headsign || trip.calls.at(-1)?.name}</h1><p>{direction(trip.direction)}</p></div></div>
       <div className="driver-speed-area"><ActiveRoadLimits {...road} driving/><DrivingSpeed/></div>
     </div>
+    <div className="driving-trip-recovery">
     <Stops state={view} notices={entries}/>
+    {selectedStop === undefined && (view.recovery || view.phase === 'remembered') && <div>
+      {suggestion && <button type="button" disabled={saving}
+        onClick={() => setSelectedStop(suggestion.occurrence_id)}>
+        Bekreft stopp · {suggestion.name}
+      </button>}
+      <button type="button" disabled={saving} onClick={() => setSelectedStop('')}>Velg holdeplass</button>
+    </div>}
+    {selectedStop !== undefined && <div className="driving-trip-recovery">
+      <label>Holdeplass<select aria-label="Holdeplass" value={selectedStop} disabled={saving} onChange={event => setSelectedStop(event.target.value)}>
+        <option value="">Velg hvor du er</option>
+        {trip.calls.map(call => <option key={call.occurrence_id} value={call.occurrence_id} disabled={!call.quay_id || !call.stop_place_id}>
+          Stopp {call.position} · {call.name ?? 'Ukjent'}
+        </option>)}
+      </select></label>
+      <button type="button" disabled={!selectedStop || saving} onClick={() => void confirmStop()}>Bruk valgt stopp</button>
+      <button type="button" disabled={saving} onClick={() => { setSelectedStop(undefined); setCorrectionMessage(''); }}>Avbryt</button>
+      {correctionMessage && <p role="status">{correctionMessage}</p>}
+    </div>}
+    </div>
     <footer className="driving-footer"><div>
       <strong>{ended ? view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd' : positionStatus(view)}</strong>
       {ended && <span>{positionStatus(view)}</span>}
       {saveError && <span>Holdeplassprogresjonen er foreløpig bare registrert på skjermen.</span>}
       {offline && <span>Trafikkavvik kan være utdaterte</span>}
     </div><DrivingDeviceStatus/><div className="driving-footer-actions">
-      <DrivingFullscreenButton enter={fullscreen}/><button type="button" onClick={close}>Til Dagen din</button>
+      <DrivingFullscreenButton enter={fullscreen} restore={restoreFullscreen}/><button type="button" onClick={close}>Til Dagen din</button>
     </div></footer>
   </>;
 }
@@ -129,22 +193,29 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
   const ongoing = useRef(false);
   const pending = useRef<{key: string; id: string} | null>(null);
   const fullscreen = useDrivingFullscreen();
-  const closeDriving = () => { fullscreen.leave(); setDriving(false); };
+  const closeDriving = () => { active.current++; fullscreen.leave(); setDriving(false); };
   const active = useRef(0);
   useEffect(() => {
     if (!enabled || suspended) {
       setAccessReady(false);
-      if (!enabled) setDriving(false);
-      fullscreen.leave();
+      if (!enabled) { setDriving(false); fullscreen.leave(); }
       return;
     }
     const version = ++active.current;
     void access.current.request('/test-trip').then(value => {
       if (version === active.current) {
-        setTrip(readTrip(value));
+        const current = readTrip(value);
+        setTrip(current);
         setAccessReady(true);
+        if (!current) { setDriving(false); fullscreen.leave(); }
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (version === active.current) {
+        setDriving(false);
+        fullscreen.leave();
+        setMessage('Testturen kunne ikke kontrolleres. Åpne Dagen din igjen for å prøve på nytt.');
+      }
+    });
     return () => { active.current++; };
   }, [enabled, suspended, fullscreen.leave]);
 
@@ -204,11 +275,18 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
     finally { ongoing.current = false; setBusy(false); }
   }
 
-  if (!enabled || suspended) return null;
+  if (!enabled) return null;
+  if (driving && (suspended || !accessReady)) return createPortal(
+    <main className="driving-view" aria-label="Gjenopptar testtur"><div>
+      <p role="status">Kontrollerer tilgang og gjenopptar testturen …</p>
+      <button type="button" onClick={closeDriving}>Til Dagen din</button>
+    </div></main>,
+    document.body);
+  if (suspended) return null;
   return <section className="day-test-trip" aria-label={title}>
-    {driving && trip && accessReady && <TestDriving key={trip.id} trip={trip} request={request} mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter}
-      remembered={(next, time) => setTrip(current => current && current.id === trip.id && next > current.position
-        ? {...current, position: next, progress_at: new Date(time).toISOString()} : current)}/>}
+    {driving && trip && accessReady && <TestDriving key={trip.id + trip.progress_at} trip={trip} request={request}
+      mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
+      synchronized={next => setTrip(current => current?.id === next.id ? next : current)}/>}
     {trip ? <section aria-label="Aktiv testtur">
       <h2>Dagen din</h2><p>{title} · linje {trip.line_code} · {trip.headsign}</p>
       <div className="controls">

@@ -1,10 +1,10 @@
 """Owner-scoped untimed driving on the published field catalogue."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 from psycopg.types.json import Jsonb
 
 from . import draft_storage, position_coordinates, quay_catalogue, route_catalogue
@@ -37,6 +37,13 @@ class Start(StrictModel):
 class Progress(StrictModel):
     id: UUID
     position: int = Field(ge=1, le=250, strict=True)
+    expected_progress_at: AwareDatetime | None = None
+
+
+class Reanchor(StrictModel):
+    id: UUID
+    occurrence_id: str = Field(min_length=1, max_length=500)
+    expected_progress_at: AwareDatetime
 
 
 class Finish(StrictModel):
@@ -154,12 +161,37 @@ def progress(body: Progress, request: Request):
         row = current(conn, owner)
         if not row or row['id'] != body.id:
             draft_storage.deny()
+        require_progress(row, body.expected_progress_at)
         if body.position > row['reference']['end_position']:
             raise HTTPException(422, 'Holdeplassen finnes ikke i testturen.')
         if body.position > row['position']:
-            conn.execute('UPDATE private_test_trips SET position=%s, progress_at=clock_timestamp() WHERE owner=%s',
-                         (body.position, owner))
-        return {'id': body.id, 'position': max(body.position, row['position'])}
+            row = save_progress(conn, owner, body.position)
+        return {key: row[key] for key in ('id', 'position', 'progress_at')}
+
+
+def require_progress(row, expected: datetime | None):
+    if expected is not None and row['progress_at'] != expected:
+        raise HTTPException(409, 'Holdeplassprogresjonen er endret. Kontroller gjeldende stopp.')
+
+
+def save_progress(conn, owner, position):
+    return conn.execute('UPDATE private_test_trips SET position=%s, progress_at=clock_timestamp() '
+                        'WHERE owner=%s RETURNING *', (position, owner)).fetchone()
+
+
+@router.post('/test-trip/reanchor')
+def reanchor(body: Reanchor, request: Request):
+    with database() as conn:
+        owner = draft_storage.authorized(conn, request)
+        row = current(conn, owner)
+        if not row or row['id'] != body.id:
+            draft_storage.deny()
+        require_progress(row, body.expected_progress_at)
+        call = next((item for item in calls_for(conn, row['id'], row['reference'])
+                     if item['occurrence_id'] == body.occurrence_id), None)
+        if not call or not call['quay_id'] or not call['stop_place_id']:
+            raise HTTPException(422, 'Velg en holdeplass med bekreftet plattform på testturen.')
+        return presentation(conn, save_progress(conn, owner, call['position']))
 
 
 @router.post('/test-trip/finish')

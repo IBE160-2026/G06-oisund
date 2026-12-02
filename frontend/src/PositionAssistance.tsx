@@ -208,7 +208,7 @@ export function DrivingDeviceStatus() {
   </>;
 }
 
-export function DrivingFullscreenButton({enter}: {enter: () => void}) {
+export function DrivingFullscreenButton({enter, restore = false}: {enter: () => void; restore?: boolean}) {
   const visible = () => document.fullscreenEnabled && !document.fullscreenElement;
   const [needed, setNeeded] = useState(visible);
   useEffect(() => {
@@ -216,7 +216,7 @@ export function DrivingFullscreenButton({enter}: {enter: () => void}) {
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
-  return needed ? <button type="button" onClick={enter}>Fullskjerm</button> : null;
+  return needed ? <button type="button" onClick={enter}>{restore ? 'Tilbake til fullskjerm' : 'Fullskjerm'}</button> : null;
 }
 
 function PositionDiagnostics({source, retry}: {source: PositionSource; retry: () => void}) {

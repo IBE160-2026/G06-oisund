@@ -20,7 +20,8 @@ type Activity = Content['activities'][number];
 type Request = (path: string) => Promise<any>;
 type Mutation = (path: string, body: object) => Promise<any>;
 type Props = { visible: boolean; plan: Plan; lifecycle: Lifecycle; request: Request; mutation: Mutation; expired: () => void;
-  back: () => void; fullscreen: () => void; unavailable: () => void; anchorContinuity: PositionAnchorContinuity; correction?: SavedStopAnchor; };
+  back: () => void; fullscreen: () => void; restoreFullscreen: boolean; unavailable: () => void;
+  anchorContinuity: PositionAnchorContinuity; correction?: SavedStopAnchor; };
 type Notice = {id: string; title: string; scope: 'stops' | 'section' | 'area' | 'line' | 'network' | 'uncertain';
   positions: number[]; cancelled: number[]; valid_until: string; urgent: boolean; from?: string; to?: string; area?: string};
 
@@ -296,7 +297,7 @@ export function PrivateDriving(props: Props) {
         <DrivingDeviceStatus/>
         {finishError && <span role="status">Avslutningen er uavklart. Hent turstatus eller prøv igjen.</span>}
         <div className="driving-footer-actions">
-          <DrivingFullscreenButton enter={props.fullscreen}/>
+          <DrivingFullscreenButton enter={props.fullscreen} restore={props.restoreFullscreen}/>
           {passenger && <button type="button" disabled={finishPending} onClick={() => void finishTrip()}>Avslutt tur</button>}
           <button type="button" onClick={back}>Til Dagen din</button>
         </div>

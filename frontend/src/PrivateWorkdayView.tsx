@@ -135,8 +135,8 @@ export function PrivateWorkdayView(props: Props) {
   useEffect(() => () => { resumeGeneration.current++; }, []);
   useEffect(() => {
     if (progress.terminal || bus && !busKnown) setDriving(false);
-    if (progress.terminal || props.hidden || props.suspended || !visible || !busKnown) fullscreen.leave();
-  }, [progress.terminal, props.hidden, props.suspended, visible, busKnown, bus, fullscreen.leave]);
+    if (progress.terminal || props.hidden || bus && !busKnown) fullscreen.leave();
+  }, [progress.terminal, props.hidden, busKnown, bus, fullscreen.leave]);
   const notices = props.notices;
   const special = readerOpen || automaticOpen || progress.screen !== 'day' || startReview || notices.screen !== 'day';
   const startChanged = useCallback(() => { void progress.load(); }, [plan.id]);
@@ -157,7 +157,8 @@ export function PrivateWorkdayView(props: Props) {
   return <section hidden={props.hidden} aria-label="Bekreftet plan">
     {driveMounted && lifecycle && <PrivateDriving visible={driving} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
       expired={props.expired} anchorContinuity={anchorContinuity} correction={correction}
-      fullscreen={fullscreen.enter} unavailable={() => { backToDay(); refresh(); }} back={backToDay} />}
+      fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
+      unavailable={() => { backToDay(); refresh(); }} back={backToDay} />}
     <PrivateNoticeReader id={plan.id} expiresAt={plan.expires_at} open={readerOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} expired={props.expired} shorten={props.shorten} back={() => { setReaderOpen(false); notices.navigate('day'); progress.setScreen('day'); window.setTimeout(() => readerEntry.current?.focus(), 0); }} maintenance={() => { setReaderOpen(false); if (notices.screen === 'day') notices.open(); else window.setTimeout(() => notices.title.current?.focus(), 0); }} />
     <PrivateAutomaticNotices plan={plan} open={automaticOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} mutation={props.mutation} expired={props.expired} shorten={props.shorten} back={() => { setAutomaticOpen(false); if (notices.screen === 'day') window.setTimeout(() => automaticEntry.current?.focus(), 0); }} />
     <div hidden={readerOpen || automaticOpen || startReview || notices.screen !== 'day'}><ProgressScreens progress={progress} content={plan.draft} classifications={plan.classifications} suspended={props.suspended} showPreparation={props.showPreparation} showDay={() => { progress.setScreen('day'); }} leaveLocked={props.busy || props.busLocked || progressLocked} factsAvailable={visible} compact={progress.screen === 'day'} /></div>

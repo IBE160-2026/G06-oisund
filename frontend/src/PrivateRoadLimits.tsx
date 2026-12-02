@@ -6,7 +6,8 @@ import { bindings, RoadLimits, type RoadManifest, type RoadReading } from './roa
 
 type Props = { workdayId: string; activityId: string; request: (path: string) => Promise<unknown> };
 type RoadProblem = 'route-unqualified' | 'road-unqualified' | 'unavailable';
-export type RoadResponse = { status: RoadProblem } | { status: 'qualified'; manifest: RoadManifest; confirmed?: number };
+type RoadSourceIssue = 'situation-stale' | 'nvdb-stale';
+export type RoadResponse = { status: RoadProblem } | { status: 'qualified'; manifest: RoadManifest; confirmed?: number; sourceIssue?: RoadSourceIssue };
 export type RoadRevision = { revision?: unknown; situationLeaseUntil?: unknown };
 const EMPTY: RoadReading = { current: { reason: 'waiting' }, next: { reason: 'waiting' } };
 const reasons: Record<string, string> = {
@@ -52,6 +53,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
   const [interruption, setInterruption] = useState<PositionReason | null>(null);
   const [problem, setProblem] = useState<RoadProblem | 'expired' | 'changed' | null>(null);
   const [confirmed, setConfirmed] = useState<number>();
+  const [sourceIssue, setSourceIssue] = useState<RoadSourceIssue>();
   const [reading, setReading] = useState(EMPTY);
   useLayoutEffect(() => {
     if (!source) return;
@@ -126,6 +128,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
           if (!current.matchesRevision(response.manifest.revision) && next.isFresh(privateNow())) {
             matcher.current = next;
             setConfirmed(response.confirmed);
+            setSourceIssue(response.sourceIssue);
             return;
           }
         }
@@ -151,6 +154,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
     setInterruption(null);
     setProblem(null);
     setConfirmed(undefined);
+    setSourceIssue(undefined);
     setReading(EMPTY);
     setStarting(true);
     try {
@@ -161,6 +165,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
       if (!limits.isFresh(privateNow())) { setProblem('expired'); return; }
       matcher.current = limits;
       setConfirmed(response.confirmed);
+      setSourceIssue(response.sourceIssue);
       await access.start('road', () => isPending() && limits.isFresh(privateNow()));
       if (isPending() && !limits.isFresh(privateNow())) {
         matcher.current = null;
@@ -197,11 +202,16 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
   if (driving) {
     const current = 'kmh' in reading.current ? reading.current.kmh : null;
     const next = 'kmh' in reading.next ? reading.next : null;
+    const unknownReason = problem ? roadMessage[problem]
+      : sourceIssue === 'situation-stale' ? 'Trafikksituasjonene er utdaterte.'
+      : sourceIssue === 'nvdb-stale' ? 'Veggrunnlaget er utløpt.'
+      : 'reason' in reading.current ? reasons[reading.current.reason] : null;
     return <section className="driving-speed" aria-label="Fartsgrense">
       {current === null
         ? <div className="driving-sign unknown" aria-label="Fartsgrense ukjent">–</div>
         : <div className={'driving-sign' + (current >= 100 ? ' three-digits' : '')} aria-label={current + ' km/t'}>{current}</div>}
-      {current !== null && next ? <p>Om {next.metres} m: {next.kmh} km/t</p> : current === null && <p>Ukjent</p>}
+      {current !== null && next ? <p>Om {next.metres} m: {next.kmh} km/t</p>
+        : current === null && <><p>Ukjent</p>{unknownReason && <small>{unknownReason}</small>}</>}
     </section>;
   }
 
