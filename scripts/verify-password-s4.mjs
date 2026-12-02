@@ -137,17 +137,21 @@ secrets:
     file: ${slash(resolve(temp,'password'))}
 `;
 const file=resolve(temp,'compose.yaml');writeFileSync(file,compose);
-const fingerprints={};
+const fingerprints=[];
+function fingerprintFile(path) {
+  const sha256=createHash('sha256').update(readFileSync(resolve(root,path))).digest('hex');
+  fingerprints.push({path,sha256});
+}
 function fingerprint(path) {
   for(const entry of readdirSync(resolve(root,path),{withFileTypes:true})) {
     if(['__pycache__','node_modules','.pytest_cache'].includes(entry.name))continue;
     const name=path+'/'+entry.name;
     if(entry.isDirectory())fingerprint(name);
-    else fingerprints[name]=createHash('sha256').update(readFileSync(resolve(root,name))).digest('hex');
+    else fingerprintFile(name);
   }
 }
 for(const path of ['backend','frontend/src','deploy/tablet','deploy/ubuntu'])fingerprint(path);
-for(const name of ['scripts/verify-password-s4.mjs','scripts/password-s4-probe.py','scripts/password-s4-gate.py','frontend/package-lock.json','frontend/package.json','frontend/tsconfig.json','.dockerignore'])fingerprints[name]=createHash('sha256').update(readFileSync(resolve(root,name))).digest('hex');
+for(const name of ['scripts/verify-password-s4.mjs','scripts/password-s4-probe.py','scripts/password-s4-gate.py','frontend/package-lock.json','frontend/package.json','frontend/tsconfig.json','.dockerignore'])fingerprintFile(name);
 const dc=(...args)=>run('docker',['compose','-p',id,'-f',file,...args]);
 const probe=phase=>{const out=dc('exec','-T','private-api','python','/probe/password-s4-probe.py',phase);process.stdout.write(out)};
 const dump=name=>writeFileSync(resolve(temp,name+'.dump'),dc('exec','-T','private-db','pg_dump','-U','private_work','-d','private_work','-Fc'));
