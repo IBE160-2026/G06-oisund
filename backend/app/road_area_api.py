@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import draft_storage, road_situation_source
 from .private_storage import database
-from .road_area_catalogue import AREAS, FIXED_LIMIT_MAX_AGE, OSLO
+from .road_area_catalogue import AREAS, FIXED_LIMIT_MAX_AGE, MAX_AREA_EDGES, MAX_AREA_VERTICES, OSLO
 
 
 router = APIRouter(prefix='/road-areas')
@@ -73,7 +73,7 @@ def pilot_row(rows):
         for edge in manifest['packages'][0]['edges']:
             if edges.setdefault(edge['id'], edge) != edge:
                 return None
-    if not edges or len(edges) > 20_000 or sum(len(edge['shape']) for edge in edges.values()) > 350_000:
+    if not edges or len(edges) > MAX_AREA_EDGES or sum(len(edge['shape']) for edge in edges.values()) > MAX_AREA_VERTICES:
         return None
     revision = rows[0]['revision']
     combined = {
@@ -147,6 +147,7 @@ def effective_manifest(row, current_situations, lease, upcoming, now):
     edges = manifest['packages'][0]['edges']
     budget = road_situation_source.GeometryBudget(road_situation_source.MAX_LOOKUP_WORK)
     geometry_results = {}
+    event_geometry = {event['record']: road_situation_source.geometry_groups(event) for event in current_situations}
     for edge in edges:
         road = edge.pop('roadReference', None)
         registered = edge.pop('registeredKmh', None)
@@ -167,7 +168,8 @@ def effective_manifest(row, current_situations, lease, upcoming, now):
                 edge_bounds = road_situation_source.bounds(shape)
                 geometry_results[key] = any(
                     road_situation_source.affects_edge(event, road, shape, edge_bounds=edge_bounds,
-                                                      budget=budget, reviewed=reviewed)
+                                                      budget=budget, reviewed=reviewed,
+                                                      groups=event_geometry[event['record']])
                     for event in current_situations
                     if event['bounds'] is None or road_situation_source.affects(event, road, edge_bounds)
                 )

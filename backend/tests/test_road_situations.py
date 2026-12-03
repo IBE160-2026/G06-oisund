@@ -42,6 +42,35 @@ def test_dated_bounds_are_local_even_on_a_shared_road():
     assert not situations.affects(event, 'FV862 S1D1 m3210', [18.73, 69.63, 18.75, 69.65])
 
 
+def test_only_snapshots_fetched_for_current_field_can_qualify_limits():
+    from urllib.parse import parse_qs, urlsplit
+    from app.road_area_catalogue import BOX
+
+    cql = parse_qs(urlsplit(situations.url()).query)['CQL_FILTER'][0]
+    west, south, east, north = BOX
+    for longitude, latitude in ((west, south), (east, south), (east, north), (west, north)):
+        assert f'{longitude:.2f} {latitude:.2f}' in cql
+    assert south < 69.529149 < north
+
+    class Source:
+        def __init__(self, url):
+            self.url = url
+
+        def execute(self, sql, parameters):
+            assert 'source_url = %s' in sql
+            assert parameters[0] == NOW
+            self.match = self.url == parameters[1]
+            return self
+
+        def fetchone(self):
+            return {'events': parse(snapshot())['events'], 'observed_at': NOW} if self.match else None
+
+    previous = situations.url().replace('69.52', '69.54').replace('19.16', '19.14')
+    assert situations.latest(Source(previous), NOW) == ([], None)
+    events, lease = situations.latest(Source(situations.url()), NOW)
+    assert len(events) == 1 and lease == NOW + situations.LEASE
+
+
 def test_incomplete_or_stale_receipt_is_rejected():
     with pytest.raises(ValueError, match='incomplete'):
         parse({**snapshot(), 'numberMatched': 2})
@@ -82,6 +111,22 @@ def test_reported_line_excludes_distant_roads_inside_its_box():
     event, = parse(snapshot())['events']
     assert situations.affects_edge(event, 'FV862', [[18.926, 69.666], [18.927, 69.666]])
     assert not situations.affects_edge(event, 'FV862', [[18.926, 69.646], [18.927, 69.646]])
+
+
+def test_long_geometry_spends_the_budget_only_near_the_road():
+    value = snapshot()
+    geometry = value['features'][0]['geometry']
+    geometry['coordinates'] = [[18.90 + i * .0002, 69.61 + i * .0002] for i in range(128)]
+    event, = parse(value)['events']
+    groups = situations.geometry_groups(event)
+    assert len(groups) == 8
+    assert groups[0][1][-1] == groups[1][1][0]
+    budget = situations.GeometryBudget(100)
+    nearby = [[18.9031, 69.6133], [18.9033, 69.6131]]
+    distant = [[18.904, 69.626], [18.905, 69.627]]
+    assert situations.affects_edge(event, 'FV862', nearby, budget=budget, groups=groups)
+    assert not situations.affects_edge(event, 'FV862', distant, budget=budget, groups=groups)
+    assert budget.remaining > 0
 
 
 def test_geometry_budgets_mark_unknown_and_preserve_ordinary_matching(monkeypatch):

@@ -161,6 +161,26 @@ def test_pilot_chooses_a_coherent_publication_and_connects_area_edges(clocked_ar
             conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', (revisions,))
 
 
+def test_daily_refresh_requires_the_current_box(clocked_area):
+    from app.road_area_catalogue import AREAS, BOX, current_day_ready
+
+    _, now = clocked_area
+    day = now.astimezone(OSLO).date()
+    before, after = (uuid4().hex * 2 for _ in range(2))
+    manifests = {area: {'id': area, 'registeredFixed': True} for area in AREAS}
+    try:
+        previous = [18.70, 69.54, 19.14, 69.77]
+        observed = now - timedelta(minutes=2)
+        publish(day, observed, observed, {'sha256': before, 'revision': before, 'box': previous}, manifests)
+        assert not current_day_ready(now)
+        observed += timedelta(minutes=1)
+        publish(day, observed, observed, {'sha256': after, 'revision': after, 'box': BOX}, manifests)
+        assert current_day_ready(now)
+    finally:
+        with database() as conn:
+            conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', ([before, after],))
+
+
 def test_only_exact_direction_and_reviewed_limit_is_published():
     now = datetime(2026, 11, 30, 10, tzinfo=UTC)
     day = now.date()

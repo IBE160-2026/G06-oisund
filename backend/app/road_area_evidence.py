@@ -21,6 +21,7 @@ from app.road_evidence import BASE, NETWORK, NoRedirect, unique_json_members, re
 PAGE_SIZE = 700
 MAX_PAGES = 40
 MAX_PAGE_BYTES = 12_000_000
+PILOT_BOX = (18.70, 69.52, 19.16, 69.77)
 # Shared across the network and all three object series. Separate from the
 # compressed archive cap because the source is decoded before publication.
 MAX_SOURCE_BYTES = 64_000_000
@@ -339,7 +340,7 @@ def collect_area(day, box, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--date', required=True, type=date.fromisoformat)
-    parser.add_argument('--box', nargs=4, type=float, default=[18.70, 69.54, 19.14, 69.77],
+    parser.add_argument('--box', nargs=4, type=float, default=list(PILOT_BOX),
                         metavar=('WEST', 'SOUTH', 'EAST', 'NORTH'))
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()

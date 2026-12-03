@@ -236,3 +236,35 @@ def test_driver_can_correct_saved_route_before_start_without_legacy_selection(us
     current = client.get(base + '/position-anchor').json()
     assert current['revision'] == 1 and current['anchor']['occurrence_id'] == 'partial-o6'
     assert client.get(base + '/lifecycle').json() == before
+
+
+def test_select_trip_can_store_its_first_gps_anchor_midway(users, monkeypatch):
+    from app.private_main import app
+
+    monkeypatch.setattr(position_coordinates, 'sidecar', lambda _: synthetic_sidecar())
+    client = TestClient(app, base_url=ORIGIN)
+    _, plan = opened(client, users)
+    activity = plan['draft']['activities'][0]['id']
+    reference = frozen(activity, 'midway', DAY_A, [6, 7, 8], [0, 1, 2])
+    with database() as conn:
+        conn.execute('INSERT INTO workday_route_references(workday_id,activity_id,reference) VALUES(%s,%s,%s)',
+                     (plan['id'], activity, Jsonb(reference)))
+    base = '/workdays/' + plan['id']
+    path = base + '/driving-trip'
+    choice = {'activity_id': activity, 'selection_revision': 0}
+    assert client.post(path, headers=headers(client), json=choice).status_code == 409
+    start(client, plan)
+    proof = headers(client)
+    selected = client.post(path, headers=proof, json=choice)
+    assert selected.status_code == 200, selected.text
+    assert selected.json() == client.post(path, headers=proof, json=choice).json()
+    assert client.get(base + '/position-anchor').json()['anchor'] is None
+    route = client.get(base + '/position-coordinates/' + activity).json()['route']
+    command = {'operation_id': str(uuid4()), 'expected_revision': 0, 'activity_id': activity,
+               'route_basis': route['basis'], 'occurrence_id': 'midway-o7',
+               'coordinate_revision': COORD_REV, 'origin': 'gps', 'driving': True,
+               'evidence_at': datetime.now(timezone.utc).isoformat()}
+    saved = client.post(base + '/position-anchor', headers=proof, json=command)
+    assert saved.status_code == 200, saved.text
+    assert client.get(base + '/position-anchor').json()['anchor']['occurrence_id'] == 'midway-o7'
+    assert client.get(path).json() == selected.json()

@@ -149,7 +149,7 @@ const draftPath = (draft: Saved) => scope(draft) + '/route-references?revision='
 const pilotDate = (value: string | null) => !!value && /^2026-11-2[3-9]$/.test(value);
 
 export const routeDate = (value: string | null) => pilotDate(value) || !!value && value >= '2026-11-30';
-const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44'.split(' ');
+const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413'.split(' ');
 
 function CityLine({ value, select, disabled }: { value: string; select: (value: string) => void; disabled: boolean }) {
   return <label>Linje <select disabled={disabled} value={value} onChange={event => select(event.target.value)}>

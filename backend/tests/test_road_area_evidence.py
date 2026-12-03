@@ -112,6 +112,18 @@ def test_registered_speed_requires_exact_dated_general_coverage(records, expecte
     assert registered_speed(0, 1, records, DAY) == expected
 
 
+def test_audit_checks_parent_evidence_and_preserves_unknown():
+    from app.road_area_audit import expected_limit
+
+    mapping = {'veglenkesekvensid': 2, 'startposisjon': .1, 'sluttposisjon': .2, 'retning': 'MED'}
+    lane = road('lane', 1, 'a', 'b', ['1'], superstedfesting=mapping)
+    graph, _ = edges([lane], {2: [span(60)]}, {}, BOX, DAY)
+    assert expected_limit(graph[0], DAY, []) == (60, 'registered-parent')
+    assert expected_limit(graph[0] | {'direction_verified': False}, DAY, []) == (None, 'unresolved-direction')
+    conflict, _ = edges([lane], {1: [span(30)], 2: [span(60)]}, {}, BOX, DAY)
+    assert expected_limit(conflict[0], DAY, []) == (None, 'parent-unresolved-or-different')
+
+
 @pytest.mark.parametrize('remaining', [0, 7])
 def test_source_budget_is_shared_across_pages_and_series(monkeypatch, tmp_path, remaining):
     def page(total, rows, cursor=None):

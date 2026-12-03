@@ -13,17 +13,19 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zoneinfo import ZoneInfo
 
 from .road_area_evidence import (
-    BASE, NETWORK, MAX_PAGE_BYTES, MAX_PAGES, PAGE_SIZE, TYPES,
+    BASE, NETWORK, MAX_PAGE_BYTES, MAX_PAGES, PAGE_SIZE, PILOT_BOX, TYPES,
     by_sequence, edges, reject_json_constant, unique_json_members,
 )
 from .road_situation_source import bounds as geometry_bounds, road_number
 
-BOX = [18.70, 69.54, 19.14, 69.77]
-AREAS = {'kvaloya': (18.70, 18.93), 'tromsoya': (18.86, 19.05), 'fastlandet': (18.92, 19.14)}
+BOX = list(PILOT_BOX)
+AREAS = {'kvaloya': (BOX[0], 18.93), 'tromsoya': (18.86, 19.05), 'fastlandet': (18.92, BOX[2])}
 OSLO = ZoneInfo('Europe/Oslo')
 MAX_ARCHIVE = 20_000_000
 MAX_UNCOMPRESSED = 160_000_000
 MAX_REVIEW = 5_000_000
+MAX_AREA_EDGES = 25_000
+MAX_AREA_VERTICES = 350_000
 ROAD_AREA_KEEP_VERSIONS = 2
 ROAD_AREA_PRUNE_BATCH = 128
 FIXED_LIMIT_MAX_AGE = timedelta(hours=26)
@@ -250,7 +252,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
     midnight_oslo = next_day.astimezone(OSLO)
     if review is None:
         until = max(until, min(midnight_oslo + timedelta(hours=2), observed + FIXED_LIMIT_MAX_AGE))
-    if len(graph) > 20_000 or sum(len(edge['shape']) for edge in graph) > 350_000:
+    if len(graph) > MAX_AREA_EDGES or sum(len(edge['shape']) for edge in graph) > MAX_AREA_VERTICES:
         raise ValueError('Combined Tromsø pilot graph exceeds the client resource limit')
     result = {}
     for area, (west, east) in AREAS.items():
@@ -281,7 +283,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
                                                 'records': restriction.get('record_revisions', {})}
                 boundaries.update((starts, ends))
             usable.append(item)
-        if not usable or len(usable) > 20_000 or sum(len(edge['shape']) for edge in usable) > 350_000:
+        if not usable or len(usable) > MAX_AREA_EDGES or sum(len(edge['shape']) for edge in usable) > MAX_AREA_VERTICES:
             raise ValueError(f'NVDB graph falls outside the road area budget for {area}')
         result[area] = {
             'id': area, 'revision': revision, 'checkedAt': checked.isoformat(), 'retrievedAt': observed.isoformat(),
@@ -316,6 +318,7 @@ def publish(day, observed, checked, source, areas):
 
 
 def current_day_ready(now):
+    from psycopg.types.json import Jsonb
     from .private_storage import database
 
     local = now.astimezone(OSLO)
@@ -325,8 +328,9 @@ def current_day_ready(now):
         row = conn.execute("""SELECT 1 FROM public_road_area_versions
                                WHERE effective_date=%s AND observed_at >= %s AND observed_at <= %s
                                  AND manifest ? 'registeredFixed' AND area_id=ANY(%s)
+                                 AND source->'box' = %s
                                GROUP BY revision, observed_at, checked_at HAVING count(*)=%s
-                               LIMIT 1""", (day, midnight, now, list(AREAS), len(AREAS))).fetchone()
+                               LIMIT 1""", (day, midnight, now, list(AREAS), Jsonb(BOX), len(AREAS))).fetchone()
     return row is not None
 
 

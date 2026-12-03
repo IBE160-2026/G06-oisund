@@ -3,6 +3,7 @@ import { distanceMetres, fixAge, type PositionFix } from './positionSource.ts';
 export const WARNING_METRES = 300;
 const WARNING_RESET_METRES = 320;
 const FIX_AGE_MS = 5_000;
+const AREA_DIRECTION_WINDOW_MS = 3_000;
 const EARTH_METRES_PER_DEGREE = 111_195.08;
 
 type Point = readonly [longitude: number, latitude: number];
@@ -60,7 +61,7 @@ function validEdge(edge: Edge, area: boolean) {
 
 export function bindings(manifest: RoadManifest): Map<string, Edge> | null {
   const area = manifest?.profile === 'NVDB-AREA-1';
-  const maxEdges = area ? 20_000 : 500;
+  const maxEdges = area ? 25_000 : 500;
   if (!manifest || !key(manifest.id) || !key(manifest.revision) || !area && manifest.profile !== 'SL-LAB-1'
       || !finite(manifest.uncertaintyM, 1, 35) || !Array.isArray(manifest.packages) || !manifest.packages.length
       || manifest.packages.length > (area ? 1 : 10) || !Array.isArray(manifest.path) || manifest.path.length > (area ? 0 : 500)
@@ -118,6 +119,21 @@ function bearing(from: PositionFix, to: PositionFix) {
 
 function compatibleDirection(actual: number, expected: number) {
   return Math.cos(actual - expected) >= Math.cos(20 * Math.PI / 180);
+}
+
+function continuousDirection(samples: PositionFix[], fix: PositionFix, radius: number): PositionFix | undefined {
+  // A longer displacement can resolve a slow departure, but a bend or noisy
+  // stationary fixes cannot establish a single travel direction this way.
+  const start = samples.findIndex(sample =>
+    distanceMetres(sample, fix) >= Math.max(radius, sample.accuracyM));
+  if (start < 2) return undefined;
+  const direction = bearing(samples[start], fix);
+  const path = [fix, ...samples.slice(0, start + 1)];
+  return path.slice(1).every((sample, index) => {
+    const next = path[index];
+    return distanceMetres(sample, next) > sample.accuracyM + next.accuracyM
+      && compatibleDirection(bearing(sample, next), direction);
+  }) ? samples[start] : undefined;
 }
 
 type Anchor = { fix: PositionFix; match: Match };
@@ -251,9 +267,11 @@ export class RoadLimits {
     if (previous && travel > 60 * elapsed + 2 * radius) return this.reset('uncertain');
     let directionFrom = previous && travel >= radius ? previous : null;
     if (this.manifest.profile === 'NVDB-AREA-1') {
-      this.recent = this.recent.filter(sample => fix.acquiredAt - sample.acquiredAt <= 3_000);
-      directionFrom ??= this.recent.find(sample =>
-        distanceMetres(sample, fix) >= Math.max(radius, sample.accuracyM)) ?? null;
+      this.recent = this.recent.filter(sample =>
+        fix.acquiredAt - sample.acquiredAt <= FIX_AGE_MS && fixAge(sample, mono) <= FIX_AGE_MS);
+      directionFrom ??= this.recent.find(sample => fix.acquiredAt - sample.acquiredAt <= AREA_DIRECTION_WINDOW_MS
+        && distanceMetres(sample, fix) >= Math.max(radius, sample.accuracyM))
+        ?? continuousDirection(this.recent, fix, radius) ?? null;
       this.recent = [fix, ...this.recent].slice(0, 12);
     }
     const direction = directionFrom ? bearing(directionFrom, fix) : null;

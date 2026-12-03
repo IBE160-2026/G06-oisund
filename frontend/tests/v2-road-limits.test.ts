@@ -113,6 +113,21 @@ test('package ordering and overlap preserve the physical result; conflicts are r
   assert.equal(bindings({ ...original, packages: [left, { ...right, edges: [{ ...b, kmh: 40 }, c] }] }), null);
 });
 
+test('the area accepts 25 000 directed edges and keeps a separate geometry budget', () => {
+  const area = (edges: Edge[]): RoadManifest => ({
+    ...snapshot(edges, []), profile: 'NVDB-AREA-1', validFrom: new Date(epoch - 30_000).toISOString(),
+  });
+  const edges = Array.from({ length: 25_001 }, (_, i): Edge => ({
+    ...a, id: 'road-' + i, successors: [],
+  }));
+  assert.equal(bindings(area(edges.slice(0, 25_000)))?.size, 25_000);
+  assert.equal(bindings(area(edges)), null);
+  const shape = Array.from({ length: 1_024 }, (_, i) => metres(i));
+  const dense = edges.slice(0, 341).map(item => ({ ...item, shape }));
+  assert.equal(bindings(area(dense))?.size, 341);
+  assert.equal(bindings(area([...dense, { ...edges[341], shape }])), null);
+});
+
 test('a second manifest and renamed topology need no matcher or warning changes', () => {
   const name = (item: string) => 'east-' + item;
   const edges = [a, b, c].map(item => ({
@@ -155,6 +170,24 @@ test('an area distinguishes both directions during slow motion across several GP
     validFrom: new Date(epoch - 30_000).toISOString(),
   };
   assert.deepEqual(path(new RoadLimits(area), [145, 151, 157, 163, 169]).current, { kmh: 50 });
+});
+
+test('a slow straight departure distinguishes crossing roads after a continuous fresh trace', () => {
+  const main = { ...a, kmh: 60, successors: [] };
+  const crossing: Edge = { id: 'crossing', from: 'T1', to: 'T2', length: 100,
+    kmh: null, shape: [metres(130, -50), metres(130, 50)], successors: [] };
+  const parallel = { ...crossing, id: 'parallel', length: 420, shape: [metres(0, 4), metres(420, 4)] };
+  const area = (edges: Edge[]): RoadManifest => ({
+    ...snapshot(edges, []), profile: 'NVDB-AREA-1', uncertaintyM: 10,
+    validFrom: new Date(epoch - 30_000).toISOString(),
+  });
+  const follow = (engine: RoadLimits, positions: [number, number][]) =>
+    positions.map(([x, y], index) => engine.receive(fix(x, index * 1_000, y, { accuracyM: 1 })).current);
+  const straight = Array.from({ length: 13 }, (_, index): [number, number] => [100 + index * 3, 0]);
+  assert.deepEqual(follow(new RoadLimits(area([main, crossing])), straight).at(-1), { kmh: 60 });
+  assert.deepEqual(follow(new RoadLimits(area([main, parallel])), straight).at(-1), { reason: 'uncertain' });
+  const turn: [number, number][] = [...straight.slice(0, 11), [130, 3], [130, 6]];
+  assert.deepEqual(follow(new RoadLimits(area([main, crossing])), turn).at(-1), { reason: 'uncertain' });
 });
 
 test('stationary area shows a qualified common limit without an upcoming limit', () => {

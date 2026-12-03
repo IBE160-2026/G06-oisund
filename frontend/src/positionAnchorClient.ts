@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { privateNow } from './privateClock.ts';
 import { recoverOperation } from './recoverOperation.ts';
-import type { StopCall } from './stopProgression';
+import { validStopPaths, type StopCall } from './stopProgression.ts';
 
 export type StopRoute = {
   activity_id: string | null; service_date: string | null; journey_id: string | null; pattern_id: string | null;
@@ -83,6 +83,7 @@ export function readStopProjection(value: any, auth: StopAuthority): StopProject
         || !['name', 'stop_place_id', 'quay_id', 'coordinate_issue'].every(key => call[key] === null || text(call[key]))) throw Error();
       ids.add(call.occurrence_id);
     });
+    if (!validStopPaths(value.calls)) throw Error();
   }
   if (value.source !== null && (!value.source || value.source.contract !== 'nsr-quay-coordinate-v1'
     || !['revision', 'source_url', 'license_url', 'provider'].every(key => text(value.source[key]))

@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
 from .road_evidence import NoRedirect, reject_json_constant, unique_json_members
+from .road_area_evidence import PILOT_BOX
 
 
 BASE = 'https://ogckart-sn1.atlas.vegvesen.no/datex_3_1/ows'
@@ -28,7 +29,7 @@ GEOMETRIES = {
     'Polygon': (1, 4), 'MultiPolygon': (1, 1, 4),
 }
 ROAD = re.compile(r'^([ERFKSP])V?([1-9][0-9]{0,6})(?=\s|$)')
-FIELD = (18.70, 69.54, 19.14, 69.77)
+FIELD = PILOT_BOX
 
 
 class GeometryBudget:
@@ -310,7 +311,13 @@ def metric(points):
     return [(lon * 38_600, lat * 111_200) for lon, lat, *_ in points]
 
 
-def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None):
+def geometry_groups(event):
+    limit = 16
+    return [(bounds(line[start:start + limit + 1]), metric(line[start:start + limit + 1]))
+            for line in event.get('linework') or () for start in range(0, max(1, len(line) - 1), limit)]
+
+
+def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None, groups=None):
     if budget is not None and not budget.take(1):
         return True
     if reviewed and event['speed_management'] and not event.get('geometry_unqualified') \
@@ -318,21 +325,26 @@ def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None,
         return False
     if event['bounds'] is None and road_reference is None:
         return True
-    if not affects(event, road_reference, edge_bounds if edge_bounds is not None else bounds(shape)):
+    extent = edge_bounds if edge_bounds is not None else bounds(shape)
+    if not affects(event, road_reference, extent):
         return False
     linework = event.get('linework')
     if not linework:
         return True
-    if budget is not None:
-        points = event.get('geometry_points')
-        if points is None:
-            points = linework_size(linework, MAX_EVENT_POINTS)
-        if points is None or not budget.take(len(shape) * points):
-            return True
-    segments = metric(shape)
     radius = 280 if event['point'] else 80
-    for line in linework:
-        reported = metric(line)
+    margin_lon, margin_lat = radius / 38_600, radius / 111_200
+    west, south, east, north = extent
+    # Adjacent groups share a vertex. Removing groups that cannot be inside
+    # the metric search radius leaves every segment comparison that can match.
+    nearby = [line for (x1, y1, x2, y2), line in (groups if groups is not None else geometry_groups(event))
+              if west <= x2 + margin_lon and east >= x1 - margin_lon
+              and south <= y2 + margin_lat and north >= y1 - margin_lat]
+    if budget is not None and not budget.take(len(shape) * sum(map(len, nearby))):
+        return True
+    if not nearby:
+        return False
+    segments = metric(shape)
+    for reported in nearby:
         for start, end in zip(segments, segments[1:]):
             if len(reported) == 1 and point_distance(reported[0], start, end) <= radius:
                 return True
@@ -348,7 +360,7 @@ def publish(snapshot, now):
     with database() as conn:
         row = conn.execute(
             '''INSERT INTO public_road_situation_snapshots VALUES (%s, %s, %s, %s)
-               ON CONFLICT (observed_at) DO UPDATE SET sha256 = public_road_situation_snapshots.sha256
+               ON CONFLICT (observed_at) DO UPDATE SET source_url = EXCLUDED.source_url
                WHERE public_road_situation_snapshots.sha256 = EXCLUDED.sha256 RETURNING observed_at''',
             (instant(snapshot['observed_at']), snapshot['sha256'], snapshot['url'], Jsonb(snapshot['events'])),
         ).fetchone()
@@ -358,8 +370,9 @@ def publish(snapshot, now):
 
 
 def latest(conn, now):
-    row = conn.execute('SELECT events, observed_at FROM public_road_situation_snapshots WHERE observed_at <= %s '
-                       'ORDER BY observed_at DESC LIMIT 1', (now,)).fetchone()
+    row = conn.execute('SELECT events, observed_at FROM public_road_situation_snapshots '
+                       'WHERE observed_at <= %s AND source_url = %s '
+                       'ORDER BY observed_at DESC LIMIT 1', (now, url())).fetchone()
     if row is None:
         return [], None
     expires = row['observed_at'] + LEASE
@@ -371,7 +384,8 @@ def status(now):
 
     with database() as conn:
         row = conn.execute('SELECT observed_at, sha256, events FROM public_road_situation_snapshots '
-                           'WHERE observed_at <= %s ORDER BY observed_at DESC LIMIT 1', (now,)).fetchone()
+                           'WHERE observed_at <= %s AND source_url = %s '
+                           'ORDER BY observed_at DESC LIMIT 1', (now, url())).fetchone()
     if row is None:
         return {'state': 'missing', 'observed_at': None, 'records': 0}
     observed = row['observed_at']
@@ -381,8 +395,9 @@ def status(now):
 
 
 def fetch():
-    request = Request(url(), headers={'Accept': 'application/json', 'Accept-Encoding': 'identity',
-                                      'User-Agent': 'IBE160-Bussassistent-road-situations'})
+    source_url = url()
+    request = Request(source_url, headers={'Accept': 'application/json', 'Accept-Encoding': 'identity',
+                                          'User-Agent': 'IBE160-Bussassistent-road-situations'})
     with build_opener(NoRedirect()).open(request, timeout=15) as response:
         if (response.status != 200 or response.headers.get_content_type() != 'application/json'
                 or response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
@@ -390,7 +405,7 @@ def fetch():
         raw = response.read(MAX_BYTES + 1)
         header = response.headers['Date']
     parse(raw, header, datetime.now(UTC))
-    return {'http_date': header, 'geojson': raw.decode('utf-8')}
+    return {'url': source_url, 'http_date': header, 'geojson': raw.decode('utf-8')}
 
 
 def main():
@@ -411,6 +426,8 @@ def main():
     if len(raw) > limit:
         raise ValueError('DATEX transport bundle exceeds its byte limit')
     bundle = json.loads(raw, object_pairs_hook=unique_json_members)
+    if bundle.get('url') != url():
+        raise ValueError('DATEX transport bundle does not cover the current field area')
     now = datetime.now(UTC)
     snapshot = parse(bundle['geojson'].encode(), bundle['http_date'], now)
     publish(snapshot, now)

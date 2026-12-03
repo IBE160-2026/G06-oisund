@@ -1,4 +1,4 @@
-"""Versioned NeTEx catalogue for the published Tromsø city lines."""
+"""Versioned NeTEx catalogue for the Tromsø pilot lines."""
 
 import argparse
 from collections import Counter
@@ -6,7 +6,6 @@ from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
-import os
 from pathlib import Path
 import re
 from shutil import copyfileobj
@@ -14,18 +13,21 @@ import sys
 from tempfile import TemporaryDirectory, TemporaryFile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from . import quay_catalogue, route_source as netex
+from . import quay_catalogue, route_geometry, route_source as netex
 
-CODES = tuple('20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44'.split())
+CODES = tuple('20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413'.split())
 LINE_IDS = {code: f'TRO:Line:1_{25 if code == "26B" else code.lstrip("X")}' for code in CODES}
 CODES_BY_ID = {identifier: code for code, identifier in LINE_IDS.items()}
 MAX_ARCHIVE_BYTES = 16_000_000
-EXAMPLE_LINE_ID = 'TRO:Line:1_413'
+# Platforms in the 413 field corridor without a scheduled stop assignment in
+# the Troms timetable. Publish the NSR records without adding journey calls.
+FIELD_413_UNSCHEDULED_QUAYS = {
+    'NSR:Quay:89740', 'NSR:Quay:89741',  # Sandvikeidet E8
+    'NSR:Quay:96573', 'NSR:Quay:96574',  # Nordmannsgården
+}
 
 
 def code_for(value):
-    if value == EXAMPLE_LINE_ID:
-        return '413'
     return CODES_BY_ID.get(value, value.strip().upper()) if isinstance(value, str) else None
 
 
@@ -55,6 +57,7 @@ def read_catalogue(path, dates, observed_at, generation, codes=CODES):
                        or entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED) for entry in entries)):
             raise ValueError('Unexpected NeTEx archive inventory')
         shared = netex.xml_member(archive, netex.SHARED_MEMBER)
+        service_links = route_geometry.service_links(shared)
         for code in codes:
             prefix = f'TRO_{LINE_IDS[code].replace(":", "-")}_{code}_'
             matches = [name for name in names if name.startswith(prefix)]
@@ -64,9 +67,9 @@ def read_catalogue(path, dates, observed_at, generation, codes=CODES):
             line = netex.xml_member(archive, member)
             netex.verify_line_reference_versions(line, shared)
             evidence = netex.normalize(line, shared, observed_at, line_id=LINE_IDS[code],
-                                       public_code=code, dates=dates, expected=None)
+                                       public_code=code, dates=dates, expected=None, service_links=service_links)
             evidence['provenance'].update(generation=generation, sha256=digest,
-                                          etag=None, parser_revision=2,
+                                          etag=None, parser_revision=3,
                                           manifest_revision='tromso-city', members=[member, netex.SHARED_MEMBER])
             yield code, evidence
 
@@ -112,7 +115,7 @@ def publish(catalogue, observed_at, nsr):
 
 
 def lookup(conn, service_date, now, code):
-    if code not in LINE_IDS and not (code == '413' and os.environ.get('PRIVATE_LOOPBACK_DEVELOPMENT') == '1'):
+    if code not in LINE_IDS:
         return {'coverage': 'unavailable', 'source_state': 'outside_scope',
                 'reasons': ['line_outside_network'], 'provenance': None, 'journeys': {}}
 
@@ -141,15 +144,16 @@ def import_dates(archive, dates, observed, generation, codes, nsr_path, nsr_gene
         for _, evidence in catalogue:
             for day, value in evidence['days'].items():
                 scheduled[day].update(call['quay_id'] for journey in value['journeys'].values() for call in journey['calls'])
-        wanted = set().union(*scheduled.values())
-        nsr = quay_catalogue.read(nsr_path, nsr_generation, wanted, nsr_observed)
-        if wanted and not nsr[1]:
+        scheduled_quays = set().union(*scheduled.values())
+        field_quays = FIELD_413_UNSCHEDULED_QUAYS if any(code == '413' for code, _ in catalogue) else set()
+        nsr = quay_catalogue.read(nsr_path, nsr_generation, scheduled_quays | field_quays, nsr_observed)
+        if scheduled_quays and not scheduled_quays.intersection(nsr[1]):
             raise ValueError('NSR archive contains none of the planned platforms. The active catalogue was preserved.')
         for _, evidence in catalogue:
             evidence['provenance']['nsr_revision'] = nsr[0]['revision']
         print(json.dumps({'nsr_revision': nsr[0]['revision'], 'unmatched_quays': {
             day.isoformat(): sorted(identifiers - nsr[1].keys()) for day, identifiers in scheduled.items()
-        }}), file=sys.stderr)
+        }, 'unmatched_field_quays': sorted(field_quays - nsr[1].keys())}), file=sys.stderr)
     coverage = coverage_report(catalogue)
     print(json.dumps(coverage, indent=2))
     if any(day['reasons'] for line in coverage.values() for day in line.values()):

@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { proposeStop, readStopProjection, type SavedStopAnchor, type StopRoute } from '../src/positionAnchorClient.ts';
 import { StopProgression, StopRecovery, type StopCall } from '../src/stopProgression.ts';
 import type { PositionFix } from '../src/positionSource.ts';
+import { X32, X43 } from './field-route-fixture.ts';
+import { X43_INBOUND_PATHS } from './field-x43-paths.ts';
+import { distanceMetres } from '../src/positionSource.ts';
 
 const base = Date.parse('2026-11-02T23:24:00+01:00');
 const point = (latitude: number, longitude: number) => ({
@@ -37,6 +40,58 @@ test('recovery requires a fresh unambiguous series and does not retarget a repea
 function publish(engine: StopProgression, sample: PositionFix) {
   return engine.receive(sample, sample.receivedMonoMs);
 }
+
+test('dated X43 follows the actual bridge and the Planetariet departure, including after reopen', () => {
+  const calls: StopCall[] = X43.map(([name, quay_id, stop_place_id, [latitude, longitude]], index) => ({
+    position: index + 1, occurrence_id: 'official-' + index, name, stop_place_id, quay_id,
+    coordinates: point(latitude, longitude), arrival: null, departure: null, coordinate_issue: null,
+    path_from_previous: X43_INBOUND_PATHS[name as keyof typeof X43_INBOUND_PATHS],
+  }));
+  const finland = calls.findIndex(item => item.name === 'Finland');
+  let tracker = new StopProgression(calls);
+  tracker.choose(calls[finland].occurrence_id, base, 0);
+  tracker.bind(1);
+  let time = 30_000;
+  const run = (index: number, coldRecovery?: StopRecovery) => {
+    const destination = calls[index];
+    const from = calls[index - 1].coordinates!, to = destination.coordinates!;
+    const path = [[from.latitude, from.longitude], ...destination.path_from_previous!,
+      [to.latitude, to.longitude]] as const;
+    let firstNear: number | undefined;
+    let recoveryTime: number | undefined;
+    for (let i = 1; i < path.length; i++) {
+      const [latitude, longitude] = path[i - 1];
+      const [endLat, endLon] = path[i];
+      const length = distanceMetres({latitude, longitude}, {latitude: endLat, longitude: endLon});
+      const steps = Math.ceil(length / 11);
+      for (let j = 1; j <= steps; j++) {
+        const part = j / steps;
+        time += 1000;
+        const sample = fix(time, latitude + part * (endLat - latitude), longitude + part * (endLon - longitude),
+          {accuracyM: 1});
+        publish(tracker, sample);
+        if (coldRecovery) {
+          if (distanceMetres(sample, to) + sample.accuracyM <= 45) firstNear ??= time;
+          const match = coldRecovery.locate(calls, calls[index - 1].position, sample);
+          if (match?.atStop && match.call === destination) recoveryTime ??= time;
+        }
+      }
+    }
+    assert.equal(tracker.read().estimate?.occurrenceId, destination.occurrence_id, destination.name!);
+    if (coldRecovery) {
+      assert.ok(firstNear !== undefined && recoveryTime !== undefined);
+      assert.ok(recoveryTime - firstNear < 6000, 'Recovery must qualify Planetariet on approach, even without a dwell');
+    }
+  };
+  run(finland + 1);
+  run(finland + 2);
+  run(finland + 3, new StopRecovery());
+  const saved = tracker.read().estimate!;
+  tracker = new StopProgression(calls);
+  tracker.restore(saved, time);
+  tracker.bind(1);
+  run(finland + 4);
+});
 function approach(engine: StopProgression, time: number, from: Letter, to: Letter, generation = 1) {
   const segment = [0.68, 0.89, 1];
   return segment.map((part, index) => publish(engine, fix(time + index * 4000,
@@ -211,5 +266,81 @@ test('dated city stop projections allow only the published, pinned NSR archives'
     value.source.source_url.replace('marduk-production', 'other-bucket')]) {
     value.source.source_url = url;
     assert.throws(() => readStopProjection(value, auth));
+  }
+});
+
+test('GPS can identify every unique occurrence and preview an approaching segment without claiming an arrival', () => {
+  const calls = ['B', 'C', 'D', 'E', 'F', 'G'].map((letter, index) => call('field', index + 1, letter as Letter));
+  for (const stop of calls) {
+    const recovery = new StopRecovery();
+    const at = (ms: number) => fix(ms, stop.coordinates!.latitude, stop.coordinates!.longitude);
+    assert.equal(recovery.locate(calls, 0, at(0)), undefined);
+    assert.equal(recovery.locate(calls, 0, at(3000)), undefined);
+    assert.deepEqual(recovery.locate(calls, 0, at(6000)), {call: stop, atStop: true});
+  }
+
+  const recovery = new StopRecovery();
+  const from = points.E, to = points.F;
+  for (const [index, ratio] of [0.35, 0.5, 0.65].entries()) {
+    const reading = recovery.locate(calls, 1, fix(index * 4000,
+      from.latitude + ratio * (to.latitude - from.latitude),
+      from.longitude + ratio * (to.longitude - from.longitude)));
+    assert.deepEqual(reading, index === 2 ? {call: calls[3], atStop: false} : undefined);
+  }
+  assert.equal(recovery.locate(calls, 5, fix(12000, from.latitude, from.longitude)), undefined);
+});
+
+const datedCalls = (code: string, rows: typeof X32 | typeof X43): StopCall[] =>
+  rows.map(([name, quay_id, stop_place_id, [latitude, longitude]], index) => ({
+    name, quay_id, stop_place_id, position: index + 1, occurrence_id: code + '-' + (index + 1),
+    coordinates: point(latitude, longitude), coordinate_issue: null, arrival: null, departure: null,
+  }));
+
+test('dated X32 and X43 variants qualify each unambiguous occurrence from a start anywhere', () => {
+  for (const [code, rows, ambiguous] of [['X32', X32, [17, 30]], ['X43', X43, []]] as const) {
+    const calls = datedCalls(code, rows);
+    for (const stop of calls) {
+      const recovery = new StopRecovery();
+      const samples = [0, 3100, 6200].map(ms =>
+        recovery.locate(calls, 0, fix(ms, stop.coordinates!.latitude, stop.coordinates!.longitude, {accuracyM: 1})));
+      assert.equal(samples[0], undefined);
+      assert.equal(samples[1], undefined);
+      assert.equal(samples[2]?.call, (ambiguous as readonly number[]).includes(stop.position) ? undefined : stop);
+    }
+  }
+});
+
+test('dated X43 finds UiT/Planetariet after Bo-i-Nord; X32 finds Grevlingvegen between stops', () => {
+  const x43 = datedCalls('X43', X43);
+  const planetarium = x43[18].coordinates!;
+  const x43Recovery = new StopRecovery();
+  const hold = [0, 3100, 6200].map(ms =>
+    x43Recovery.locate(x43, 17, fix(ms, planetarium.latitude, planetarium.longitude, {accuracyM: 1})));
+  assert.deepEqual(hold[2], {call: x43[18], atStop: true});
+
+  const x32 = datedCalls('X32', X32);
+  const x32Recovery = new StopRecovery();
+  const from = x32[24].coordinates!, to = x32[25].coordinates!;
+  const moving = [0.3, 0.45, 0.6].map((part, i) => x32Recovery.locate(x32, 23, fix(i * 4000,
+    from.latitude + part * (to.latitude - from.latitude),
+    from.longitude + part * (to.longitude - from.longitude), {accuracyM: 1})));
+  assert.deepEqual(moving[2], {call: x32[24], atStop: false});
+  assert.equal(x32[moving[2]!.call.position].name, 'Grevlingvegen');
+
+  for (const [calls, start, end] of [[x43, 19, 21], [x32, 26, 28]] as const) {
+    const engine = new StopProgression(calls);
+    engine.restore({occurrenceId: calls[start - 1].occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+    engine.bind(1);
+    let time = 0;
+    for (let current = start; current < end; current++) {
+      const a = calls[current - 1].coordinates!, b = calls[current].coordinates!;
+      let last;
+      for (const part of [0.52, 0.75, 1]) {
+        time += 4000;
+        last = publish(engine, fix(time, a.latitude + part * (b.latitude - a.latitude),
+          a.longitude + part * (b.longitude - a.longitude), {accuracyM: 1}));
+      }
+      assert.equal(last?.occurrenceId, calls[current].occurrence_id);
+    }
   }
 });

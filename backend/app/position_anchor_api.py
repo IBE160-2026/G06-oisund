@@ -19,9 +19,14 @@ MIN_GPS_SAVE_GAP = timedelta(seconds=6)
 STALE_ANCHOR = 'Lagret holdepunkt er endret. Hent lagret status.'
 
 
+class SelectTrip(StrictModel):
+    activity_id: UUID
+    selection_revision: int = Field(ge=0, strict=True)
+
+
 class FinishTrip(StrictModel):
     activity_id: UUID
-    selection_revision: int = Field(gt=0, le=MAX_RECEIPTS, strict=True)
+    selection_revision: int = Field(gt=0, strict=True)
 
 
 class SaveAnchor(StrictModel):
@@ -54,7 +59,7 @@ def coordinate_view(conn, identifier, activity_id):
                        (identifier, activity_id)).fetchone()
     reference = row['reference'] if row else None
     catalogue = quay_catalogue.load_for_reference(conn, reference) if reference else None
-    return position_coordinates.view(reference, activity_id, catalogue)
+    return position_coordinates.view(reference, activity_id, catalogue, conn=conn)
 
 
 @router.get('/position-coordinates/{activity_id}')
@@ -117,6 +122,28 @@ def read_driving_trip(identifier: UUID, request: Request):
         trip = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
         workday_storage.owned(conn, owner, identifier, request)
         return {'workday_id': identifier, 'trip': trip}
+
+
+@router.post('/driving-trip')
+def select_driving_trip(identifier: UUID, body: SelectTrip, request: Request):
+    with database() as conn:
+        owner, plan = access(conn, identifier, request)
+        workday_storage.require_mutable(conn, plan)
+        lifecycle = workday_lifecycle_storage.current(conn, plan)
+        if lifecycle['state'] != 'active':
+            raise HTTPException(409, 'Skiftet må være startet og aktivt.')
+        previous = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
+        if previous and previous['active'] and previous['activity_id'] == body.activity_id:
+            return {'workday_id': identifier, 'trip': previous}
+        revision = previous['selection_revision'] if previous else 0
+        if body.selection_revision != revision:
+            raise HTTPException(409, 'Aktiv tur er endret. Hent lagret turstatus.')
+        route = coordinate_view(conn, identifier, body.activity_id)['route']
+        if not route or not route['compatible']:
+            raise HTTPException(422, 'Velg en tur med bekreftet rutereferanse.')
+        save_driving_trip(conn, identifier, body.activity_id, revision + 1, True)
+        workday_storage.owned(conn, owner, identifier, request)
+        return {'workday_id': identifier, 'trip': driving_trip(conn, plan, lifecycle, None)}
 
 
 @router.post('/driving-trip/finish')
@@ -222,11 +249,6 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                     or previous['stop_place_version'] != point['stop_place_version']):
                 raise HTTPException(409, 'Det lagrede holdepunktet må velges manuelt i denne kjøringen.')
         new_driving_leg = body.driving and body.origin == 'gps' and (not previous or previous['activity_id'] != body.activity_id)
-        if new_driving_leg:
-            order = {activity['id']: i for i, activity in enumerate(plan['content']['activities'])}
-            if call['position'] != route['start_position'] or (previous and
-                    order.get(str(previous['activity_id']), -1) >= order.get(str(body.activity_id), -1)):
-                raise HTTPException(409, 'Velg en ny forekomst manuelt før GPS-anslaget kan lagres.')
         if previous and body.origin == 'gps' and not new_driving_leg:
             before = next((value['position'] for value in route_view['calls']
                            if value['occurrence_id'] == previous['occurrence_id']), None)
@@ -272,7 +294,7 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                       route['service_date'], route['journey_id'], route['pattern_id'], call['occurrence_id'],
                       quay, parent, body.origin, evidence, asserted, now, carried))
         if body.driving and body.origin == 'manual' and lifecycle['state'] == 'active':
-            save_driving_trip(conn, identifier, body.activity_id, revision, True)
+            save_driving_trip(conn, identifier, body.activity_id, max(revision, (trip['selection_revision'] + 1) if trip else 1), True)
         elif body.driving and body.origin == 'gps':
             # Persist the selection revision when continuing a legacy anchor.
             conn.execute(

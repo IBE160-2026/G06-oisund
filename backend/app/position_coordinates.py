@@ -7,7 +7,7 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 
-from . import quay_catalogue, route_source
+from . import quay_catalogue, route_catalogue, route_geometry, route_source
 from .draft_storage import fingerprint
 
 
@@ -211,7 +211,7 @@ def call_time(raw):
     return {key: raw.get(key) if instant(raw.get(key)) else None for key in ('utc', 'calendar_time')}
 
 
-def view(reference, activity_id, catalogue_data=None):
+def view(reference, activity_id, catalogue_data=None, *, conn=None):
     if not reference:
         return {'route': None, 'calls': [], 'reason': 'route-missing', 'source': None}
     start, end, calls = (reference.get(key) for key in ('start_position', 'end_position', 'calls'))
@@ -262,12 +262,24 @@ def view(reference, activity_id, catalogue_data=None):
                  source_version=version if bounded_text(version) else None,
                  basis=fingerprint(activity_id, reference), compatible=bool(compatible))
     result = []
+    code = route_catalogue.code_for(reference.get('line_id'))
+    paths = route_geometry.frozen_paths(conn, reference, code) if compatible else {}
+    path_points = 0
     for raw in calls:
         call = {key: raw.get(key) if bounded_text(raw.get(key)) else None for key in (
             'occurrence_id', 'scheduled_stop_point_id', 'stop_place_id', 'quay_id', 'name', 'headsign')}
         call.update(position=raw['position'], arrival=call_time(raw.get('arrival')), departure=call_time(raw.get('departure')))
         coordinates, parent, issue = point_for(call, data, compatible, manual_mapping)
-        result.append(call | {'stop_place_id': parent, 'coordinates': coordinates, 'coordinate_issue': issue})
+        call.update(stop_place_id=parent, coordinates=coordinates, coordinate_issue=issue)
+        if paths and result:
+            path = paths.get(call['occurrence_id'])
+            if route_geometry.bounds_path(path, result[-1]['coordinates'], coordinates):
+                path_points += len(path)
+                call['path_from_previous'] = path
+        result.append(call)
+    if path_points > route_geometry.MAX_ROUTE_PATH_POINTS:
+        for call in result:
+            call.pop('path_from_previous', None)
     source = None if data is None else {key: data[key] for key in ('contract', 'revision', 'provider', 'source_url',
                                                                    'fetched_at', 'license_url')}
     return {'route': route, 'calls': result, 'reason': reason, 'source': source}
