@@ -27,8 +27,8 @@ def test_road_retention_preserves_active_and_preloaded_oslo_dates():
             'SELECT effective_date,area_id,array_agg(revision ORDER BY observed_at DESC) AS revisions '
             'FROM public_road_area_versions GROUP BY effective_date,area_id'
         ).fetchall()
-        assert {row['effective_date'] for row in current_and_future} == field_dates | {date(2026, 11, 29)}
+        assert {row['effective_date'] for row in current_and_future} == field_dates | {date(2026, 11, 28), date(2026, 11, 29)}
         assert all(row['revisions'] == [format(2, '064x'), format(1, '064x')] for row in current_and_future)
         assert prune_versions(conn, local_midnight) == 6
         assert prune_versions(conn, local_midnight) == 0
-        assert conn.execute('SELECT count(*) AS n FROM public_road_area_versions').fetchone()['n'] == 66
+        assert conn.execute('SELECT count(*) AS n FROM public_road_area_versions').fetchone()['n'] == 72

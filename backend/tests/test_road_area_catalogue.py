@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 import pytest
 
-from app.road_area_catalogue import OSLO, approved_limits, publish, registered_interiors
+from app.road_area_catalogue import OSLO, approved_limits, publish, registered_limits
 from app import road_situation_source
 from app.private_storage import database
 from test_private_access import client, login, pytestmark, synthetic_only, users
@@ -271,13 +271,49 @@ def test_situation_keeps_only_unresolved_stretch_unknown(clocked_area, users, mo
                          ([snapshot_hash, amended_hash],))
 
 
-def test_only_unambiguous_same_road_interiors_use_registered_numbers():
-    def edge(identifier, successors, *, road='FV862 S1D1 m1', unresolved=False):
-        return {'id': identifier, 'speed_basis': 'registered-static', 'kmh': 50, 'successors': successors,
-                'road_reference': road, 'unresolved_at_start': unresolved}
+def test_registered_limits_are_local_and_keep_unresolved_rules_unknown():
+    common = {'direction_verified': True, 'speed_basis': 'registered-static', 'kmh': 50}
+    graph = [
+        common | {'id': 'junction', 'successors': ['turn', 'main'], 'unresolved_at_start': True},
+        common | {'id': 'main', 'kmh': 80},
+        common | {'id': 'turn', 'direction_verified': False},
+        common | {'id': 'lane', 'kmh': None, 'speed_basis': 'incomplete-limit',
+                  'speed_evidence': [], 'parent_evidence': common},
+        common | {'id': 'variable', 'kmh': None, 'speed_basis': 'variable-limit',
+                  'parent_evidence': common},
+        common | {'id': 'incomplete', 'kmh': None, 'speed_basis': 'incomplete-limit',
+                  'speed_evidence': [{'id': 1}], 'parent_evidence': common},
+    ]
+    assert registered_limits(graph) == {'junction': 50, 'main': 80, 'lane': 50}
 
-    before, middle, after = edge('a', ['b']), edge('b', ['c']), edge('c', [])
-    assert registered_interiors([before, middle, after]) == {'b': 50}
-    assert registered_interiors([before, {**middle, 'unresolved_at_start': True}, after]) == {}
-    assert registered_interiors([before, {**middle, 'successors': ['c', 'd']}, after, edge('d', [])]) == {}
-    assert registered_interiors([before, middle, {**after, 'road_reference': 'EV8 S6D1 m4'}]) == {}
+
+
+def test_midnight_selects_complete_previous_package_until_expiry():
+    from app.road_area_api import active_area_rows
+
+    midnight = datetime(2026, 12, 3, tzinfo=OSLO)
+    previous = midnight.date() - timedelta(days=1)
+    today = midnight.date()
+    old = {'fixed': True, 'candidate_until': (midnight + timedelta(hours=2)).isoformat(), 'revision': 'a'}
+    new = {'revision': 'b'}
+
+    class Connection:
+        def __init__(self):
+            self.data = {previous: [old]}
+
+        def execute(self, _, args):
+            return self.data.get(args[0], [])
+
+    class Rows(list):
+        def fetchall(self):
+            return self
+
+    class QueryConnection(Connection):
+        def execute(self, sql, args):
+            return Rows(super().execute(sql, args))
+
+    conn = QueryConnection()
+    assert active_area_rows(conn, 'tromsoya', midnight, 'revision') == [old]
+    assert active_area_rows(conn, 'tromsoya', midnight + timedelta(hours=2), 'revision') == []
+    conn.data[today] = [new]
+    assert active_area_rows(conn, 'tromsoya', midnight, 'revision') == [new]

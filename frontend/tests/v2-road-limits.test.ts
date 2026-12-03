@@ -211,3 +211,30 @@ test('a registered area expires at its situation lease and can renew the unchang
   renewed.renewSituationLease(new Date(epoch + 20_000).toISOString(), epoch + 4_000);
   assert.deepEqual(path(renewed, [145, 160, 175], 9_000).current, { kmh: 50 });
 });
+
+
+
+test('area limits survive an ordinary junction and change only when the current candidates agree', () => {
+  const area: RoadManifest = {
+    ...snapshot([a, b, c], []), profile: 'NVDB-AREA-1', registeredFixed: true,
+    validFrom: new Date(epoch - 30_000).toISOString(),
+  };
+  const engine = new RoadLimits(area);
+  assert.deepEqual(path(engine, [365, 380, 395]).current, { kmh: 50 });
+  assert.deepEqual(engine.receive(fix(420, 3_000)).current, {reason: 'uncertain'});
+  assert.deepEqual(path(engine, [440, 455, 470], 4_000).current, { kmh: 30 });
+  assert.deepEqual(path(new RoadLimits(area), [2000, 2010, 2020]).current, {reason: 'coverage'});
+});
+
+test('registered fixed areas have a bounded midnight fallback without extending the situation lease', () => {
+  const area: RoadManifest = {
+    ...snapshot([a, b, c], []), profile: 'NVDB-AREA-1', registeredFixed: true,
+    checkedAt: new Date(epoch - 25 * 3_600_000).toISOString(),
+    retrievedAt: new Date(epoch - 25 * 3_600_000).toISOString(),
+    validFrom: new Date(epoch - 25 * 3_600_000).toISOString(),
+    situationLeaseUntil: new Date(epoch + 10_000).toISOString(),
+  };
+  assert.deepEqual(path(new RoadLimits(area), [145, 160, 175]).current, { kmh: 50 });
+  assert.deepEqual(path(new RoadLimits({ ...area, registeredFixed: false }), [145, 160, 175]).current, {reason: 'source'});
+  assert.equal(new RoadLimits(area).isFresh(epoch + 10_000), false);
+});

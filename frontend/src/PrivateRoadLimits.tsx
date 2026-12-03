@@ -206,7 +206,8 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
       : sourceIssue === 'situation-stale' ? 'Trafikksituasjonene er utdaterte.'
       : sourceIssue === 'nvdb-stale' ? 'Veggrunnlaget er utløpt.'
       : 'reason' in reading.current ? reasons[reading.current.reason] : null;
-    return <section className="driving-speed" aria-label="Fartsgrense">
+    return <section className="driving-speed" aria-label="Fartsgrense"
+      data-road-current={current === null ? problem ?? sourceIssue ?? ('reason' in reading.current ? reading.current.reason : undefined) : 'confirmed'}>
       {current === null
         ? <div className="driving-sign unknown" aria-label="Fartsgrense ukjent">–</div>
         : <div className={'driving-sign' + (current >= 100 ? ' three-digits' : '')} aria-label={current + ' km/t'}>{current}</div>}

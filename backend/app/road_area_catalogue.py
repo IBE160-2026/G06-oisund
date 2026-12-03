@@ -1,7 +1,6 @@
 """Verify and publish public, dated Tromsø road areas from offline NVDB receipts."""
 
 import argparse
-from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from io import BytesIO
@@ -19,7 +18,7 @@ from .road_area_evidence import (
 )
 from .road_situation_source import bounds as geometry_bounds, road_number
 
-BOX = [18.70, 69.59, 19.14, 69.77]
+BOX = [18.70, 69.54, 19.14, 69.77]
 AREAS = {'kvaloya': (18.70, 18.93), 'tromsoya': (18.86, 19.05), 'fastlandet': (18.92, 19.14)}
 OSLO = ZoneInfo('Europe/Oslo')
 MAX_ARCHIVE = 20_000_000
@@ -27,6 +26,7 @@ MAX_UNCOMPRESSED = 160_000_000
 MAX_REVIEW = 5_000_000
 ROAD_AREA_KEEP_VERSIONS = 2
 ROAD_AREA_PRUNE_BATCH = 128
+FIXED_LIMIT_MAX_AGE = timedelta(hours=26)
 
 
 def read_bounded(path, limit):
@@ -183,24 +183,31 @@ def approved_limits(review, digest, day, last_observation, next_day, now, graph)
     return checked, until, values, changes
 
 
-def registered_interiors(graph):
-    directed = {edge['id']: edge for edge in graph}
-    incoming = defaultdict(list)
-    for edge in graph:
-        for successor in edge['successors']:
-            incoming[successor].append(edge['id'])
+def registered_limits(graph):
     result = {}
-    for identifier, edge in directed.items():
-        value = edge['kmh']
-        predecessors, successors = incoming[identifier], edge['successors']
-        road = road_number(edge['road_reference'])
-        if (edge['speed_basis'] == 'registered-static' and value is not None and not edge['unresolved_at_start']
-                and len(predecessors) == len(successors) == 1 and road is not None
-                and all(other in directed and directed[other]['speed_basis'] == 'registered-static'
-                        and directed[other]['kmh'] == value and road_number(directed[other]['road_reference']) == road
-                        for other in (*predecessors, *successors))):
-            result[identifier] = value
+    for edge in graph:
+        if not edge['direction_verified']:
+            continue
+        if edge['speed_basis'] == 'registered-static' and edge['kmh'] is not None:
+            result[edge['id']] = edge['kmh']
+        elif edge['speed_basis'] == 'incomplete-limit' and not edge.get('speed_evidence'):
+            # A separately modelled carriageway may have no local speed
+            # object. Its exact NVDB superlocation can supply a common limit.
+            parent = edge.get('parent_evidence') or {}
+            if parent.get('speed_basis') == 'registered-static' and parent.get('kmh') is not None:
+                result[edge['id']] = parent['kmh']
     return result
+
+
+def crosses_source_boundary(edge, next_day):
+    records = [edge['validity'], *edge['speed_evidence'], *edge['direction_evidence']]
+    parent = edge['parent_evidence']
+    if parent:
+        records.extend(parent['speed_evidence'])
+    tomorrow = next_day.date().isoformat()
+    return any(tomorrow in (record.get('sluttdato'), record.get('startdato'),
+                            record.get('valid_until'), record.get('valid_from'),
+                            *record.get('effective_dates', ())) for record in records)
 
 
 def prepare(archive_path, review_path=None, *, now=None):
@@ -239,7 +246,12 @@ def prepare_bytes(raw, review_bytes, *, now=None):
     revision = sha256(digest.encode() + review_bytes).hexdigest()
     source = {'sha256': digest, 'revision': revision, 'date': day.isoformat(), 'box': BOX,
               'pages': pages, 'review': review}
-    registered = registered_interiors(graph)
+    registered = registered_limits(graph)
+    midnight_oslo = next_day.astimezone(OSLO)
+    if review is None:
+        until = max(until, min(midnight_oslo + timedelta(hours=2), observed + FIXED_LIMIT_MAX_AGE))
+    if len(graph) > 20_000 or sum(len(edge['shape']) for edge in graph) > 350_000:
+        raise ValueError('Combined Tromsø pilot graph exceeds the client resource limit')
     result = {}
     for area, (west, east) in AREAS.items():
         usable = []
@@ -256,6 +268,9 @@ def prepare_bytes(raw, review_bytes, *, now=None):
                     'successors': edge['successors'], 'roadReference': edge['road_reference']}
             if edge['id'] in registered:
                 item['registeredKmh'] = registered[edge['id']]
+                if until > next_day and crosses_source_boundary(edge, midnight_oslo):
+                    item['registeredUntil'] = next_day.isoformat()
+                    boundaries.add(next_day.isoformat())
             if edge['id'] in changes:
                 item['confirmedTransitions'] = changes[edge['id']]
             decision = review['limits'].get(edge['id']) if review else None
@@ -276,6 +291,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
             'situationBounds': geometry_bounds(point for edge in usable for point in edge['shape']),
             'temporaryBoundaries': sorted(boundaries),
             'registeredInteriors': any('registeredKmh' in edge for edge in usable),
+            'registeredFixed': True,
             'packages': [{'id': area, 'revision': revision, 'edges': usable}],
         }
     return day, observed, checked, source, result
@@ -306,14 +322,16 @@ def current_day_ready(now):
     day = local.date()
     midnight = datetime.combine(day, time(), OSLO)
     with database() as conn:
-        row = conn.execute("""SELECT count(DISTINCT area_id) AS areas FROM public_road_area_versions
+        row = conn.execute("""SELECT 1 FROM public_road_area_versions
                                WHERE effective_date=%s AND observed_at >= %s AND observed_at <= %s
-                                 AND manifest ? 'registeredInteriors'""", (day, midnight, now)).fetchone()
-    return row['areas'] == len(AREAS)
+                                 AND manifest ? 'registeredFixed' AND area_id=ANY(%s)
+                               GROUP BY revision, observed_at, checked_at HAVING count(*)=%s
+                               LIMIT 1""", (day, midnight, now, list(AREAS), len(AREAS))).fetchone()
+    return row is not None
 
 
 def prune_versions(conn, now, *, batch=ROAD_AREA_PRUNE_BATCH):
-    """Keep the active and previous publication per current or future area/day."""
+    """Keep current and future publications plus yesterday's bounded fallback."""
     day = now.astimezone(OSLO).date()
     return conn.execute(
         '''WITH stale AS (
@@ -332,7 +350,7 @@ def prune_versions(conn, now, *, batch=ROAD_AREA_PRUNE_BATCH):
            DELETE FROM public_road_area_versions AS entry USING stale
            WHERE (entry.effective_date, entry.area_id, entry.observed_at, entry.checked_at) =
                  (stale.effective_date, stale.area_id, stale.observed_at, stale.checked_at)''',
-        (day, ROAD_AREA_KEEP_VERSIONS - 1, batch),
+        (day - timedelta(days=1), ROAD_AREA_KEEP_VERSIONS - 1, batch),
     ).rowcount
 
 
@@ -360,7 +378,8 @@ def main():
     day, _, _, source, areas = prepared
     print(json.dumps({'date': day.isoformat(), 'revision': source['revision'], 'published': args.publish,
                       'areas': {area: {'edges': len(manifest['packages'][0]['edges']),
-                                       'confirmed': sum(edge['kmh'] is not None for edge in manifest['packages'][0]['edges'])}
+                                       'confirmed': sum(edge['kmh'] is not None for edge in manifest['packages'][0]['edges']),
+                                       'registered_candidates': sum('registeredKmh' in edge for edge in manifest['packages'][0]['edges'])}
                                 for area, manifest in areas.items()}}, indent=2))
 
 

@@ -28,7 +28,7 @@ GEOMETRIES = {
     'Polygon': (1, 4), 'MultiPolygon': (1, 1, 4),
 }
 ROAD = re.compile(r'^([ERFKSP])V?([1-9][0-9]{0,6})(?=\s|$)')
-FIELD = (18.70, 69.59, 19.14, 69.77)
+FIELD = (18.70, 69.54, 19.14, 69.77)
 
 
 class GeometryBudget:
@@ -132,6 +132,23 @@ def bounded_events(events):
     return result
 
 
+def active_periods(properties, start, end):
+    if start is None or end is None:
+        return None
+    value = properties.get('activePeriods')
+    count = properties.get('numPeriods')
+    if not isinstance(value, str) or not 0 < len(value) <= 8192 or type(count) is not int or not 0 < count <= 128:
+        return None
+    pairs = re.findall(r'\[([^,\[\]]+),([^,\[\]]+)\]', value)
+    if len(pairs) != count or ''.join(f'[{left},{right}]' for left, right in pairs) != value:
+        return None
+    periods = [(instant(left), instant(right)) for left, right in pairs]
+    if any(not left or not right or left >= right or start and left < start or end and right > end
+           for left, right in periods):
+        return None
+    return [[left.isoformat(), right.isoformat()] for left, right in sorted(periods)]
+
+
 def parse(raw, header_date, now):
     if not 0 < len(raw) <= MAX_BYTES:
         raise ValueError('DATEX response exceeds its byte limit')
@@ -221,6 +238,9 @@ def parse(raw, header_date, now):
                  'speed_management': properties.get('situationType') == 'SpeedManagement',
                  'linework': linework, 'start': start.isoformat() if start else None,
                  'end': end.isoformat() if end else None}
+        periods = active_periods(properties, start, end)
+        if periods:
+            event['periods'] = periods
         # Tie approval to the exact publisher record as well as its normalized location.
         properties_basis = {key: item for key, item in properties.items()
                             if key not in ('_id', 'pubId', 'startJsonTime', 'endJsonTime')}
@@ -234,13 +254,25 @@ def parse(raw, header_date, now):
             'events': sorted(events, key=lambda event: event['record'])}
 
 
+def event_intervals(event):
+    values = event.get('periods')
+    if isinstance(values, list) and values:
+        parsed = [(instant(left), instant(right)) for left, right in values]
+        if all(left and right and left < right for left, right in parsed):
+            # The publisher closes intervals that span midnight at 23:59:59.
+            return [(left, right + timedelta(seconds=1) if right.minute == right.second == 59 else right)
+                    for left, right in parsed]
+    return [(instant(event['start']), instant(event['end']))]
+
+
 def active(events, now):
-    result = []
-    for event in events:
-        start, end = instant(event['start']), instant(event['end'])
-        if (start is None or start <= now) and (end is None or now < end):
-            result.append(event)
-    return result
+    return [event for event in events if any((left is None or left <= now) and (right is None or now < right)
+                                             for left, right in event_intervals(event))]
+
+
+def next_change(events, now):
+    return min((stamp for event in events for interval in event_intervals(event)
+                for stamp in interval if stamp is not None and stamp > now), default=None)
 
 
 def affects(event, road_reference, edge_bounds):

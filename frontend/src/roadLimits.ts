@@ -24,6 +24,7 @@ export type RoadManifest = {
   validFrom?: string;
   validUntil: string;
   situationLeaseUntil?: string;
+  registeredFixed?: boolean;
   profile: 'SL-LAB-1' | 'NVDB-AREA-1';
   uncertaintyM: number;
   path: string[];
@@ -64,7 +65,8 @@ export function bindings(manifest: RoadManifest): Map<string, Edge> | null {
       || !finite(manifest.uncertaintyM, 1, 35) || !Array.isArray(manifest.packages) || !manifest.packages.length
       || manifest.packages.length > (area ? 1 : 10) || !Array.isArray(manifest.path) || manifest.path.length > (area ? 0 : 500)
       || ![manifest.checkedAt, manifest.retrievedAt, manifest.validUntil].every(value => Number.isFinite(timestamp(value)))) return null;
-  if (area && !(timestamp(manifest.validFrom) < timestamp(manifest.validUntil))) return null;
+  if (area && (!(timestamp(manifest.validFrom) < timestamp(manifest.validUntil))
+      || manifest.registeredFixed !== undefined && typeof manifest.registeredFixed !== 'boolean')) return null;
   if (area && manifest.situationLeaseUntil !== undefined && !Number.isFinite(timestamp(manifest.situationLeaseUntil))) return null;
   const result = new Map<string, Edge>();
   const packageIds = new Set<string>();
@@ -167,17 +169,21 @@ export class RoadLimits {
     return (this.reading = unknown(reason));
   }
 
+  private get checkMaxAge() {
+    return this.manifest.profile === 'NVDB-AREA-1' && this.manifest.registeredFixed ? 93_600_000 : 86_400_000;
+  }
+
   isFresh(wall: number) {
     const checked = timestamp(this.manifest.checkedAt), retrieved = timestamp(this.manifest.retrievedAt);
     if (!this.edges || wall >= Math.min(timestamp(this.manifest.validUntil), this.situationLease)
         || wall < checked || wall < retrieved) return false;
     if (this.manifest.profile === 'NVDB-AREA-1' && wall < timestamp(this.manifest.validFrom)) return false;
-    return this.geometryOnly || wall - checked <= 86_400_000 && wall - retrieved <= 604_800_000;
+    return this.geometryOnly || wall - checked <= this.checkMaxAge && wall - retrieved <= 604_800_000;
   }
 
   expiresAt(): number {
     if (this.geometryOnly) return timestamp(this.manifest.validUntil);
-    return Math.min(timestamp(this.manifest.validUntil), this.situationLease, timestamp(this.manifest.checkedAt) + 86_400_001,
+    return Math.min(timestamp(this.manifest.validUntil), this.situationLease, timestamp(this.manifest.checkedAt) + this.checkMaxAge + 1,
       timestamp(this.manifest.retrievedAt) + 604_800_001);
   }
 
@@ -215,17 +221,13 @@ export class RoadLimits {
     return false;
   }
 
-  private directionIndependent(candidates: Match[], fix: PositionFix, radius: number): RoadReading {
+  private areaReading(candidates: Match[], fix: PositionFix, hasCoverage: boolean): RoadReading {
     const limit = candidates[0]?.edge.kmh;
-    const touches = (edge: Edge, node: string, remaining: number) =>
-      remaining <= 0 || candidates.some(({ edge: other }) => other.id !== edge.id
-        && other.kmh === limit && other.length >= remaining
-        && (other.from === node && other.to !== edge.from && other.to !== edge.to
-          || other.to === node && other.from !== edge.from && other.from !== edge.to));
-    if (limit == null || candidates.some(({ edge, offset }) => edge.kmh !== limit
-      || !touches(edge, edge.from, radius - offset) || !touches(edge, edge.to, radius - (edge.length - offset)))) {
+    if (!hasCoverage || limit == null || candidates.some(({ edge }) => edge.kmh !== limit)) {
       this.consensus = [];
-      return unknown(limit == null && candidates.length ? 'unverified' : 'uncertain');
+      const reason = !hasCoverage ? 'coverage'
+        : candidates.length > 0 && candidates.every(({ edge }) => edge.kmh === null) ? 'unverified' : 'uncertain';
+      return unknown(reason);
     }
     this.consensus = [...this.consensus.filter(point => point.kmh === limit
       && fixAge(point.fix, fix.receivedMonoMs) <= FIX_AGE_MS), { fix, kmh: limit }].slice(-12);
@@ -271,13 +273,16 @@ export class RoadLimits {
       if (prior && !this.coherent(prior, candidate, travel + 2 * radius, radius)) continue;
       candidates.push(candidate);
     }
-    const withoutDirection = this.manifest.profile === 'NVDB-AREA-1'
-      ? this.directionIndependent(plausible, fix, radius) : unknown('uncertain');
+    const area = this.manifest.profile === 'NVDB-AREA-1';
+    // Plausible parallel roads remain in the vote even when the old topology
+    // would prefer the preceding road. Only observed direction narrows the vote.
+    const current = area ? this.areaReading(plausible.filter(candidate =>
+      direction === null || compatibleDirection(direction, candidate.tangent)), fix, plausible.length > 0) : null;
     if (candidates.length !== 1 || direction === null && !prior && previous !== null) {
       this.window = [];
       this.warningId = null;
       this.directed = false;
-      return (this.reading = withoutDirection);
+      return (this.reading = current ?? unknown('uncertain'));
     }
     const match = candidates[0];
     if (direction !== null) this.directed = true;
@@ -285,12 +290,11 @@ export class RoadLimits {
     this.window.push({ fix, match });
     this.window = this.window.filter(point => fixAge(point.fix, mono) <= FIX_AGE_MS).slice(-12);
     if (!this.directed || this.window.length < 3 || fix.acquiredAt - this.window[0].fix.acquiredAt < 2_000) {
-      return (this.reading = this.directed || this.manifest.profile !== 'NVDB-AREA-1' ? unknown('waiting') : withoutDirection);
+      return (this.reading = current ?? unknown('waiting'));
     }
     if (match.edge.kmh === null || match.offset - radius < 0 || match.offset + radius > match.edge.length) {
       this.warningId = null;
-      return (this.reading = unknown(this.manifest.profile === 'NVDB-AREA-1'
-        ? match.edge.kmh === null ? 'unverified' : 'uncertain' : 'coverage'));
+      return (this.reading = current ?? unknown('coverage'));
     }
     if (this.establishedLimit !== null && match.edge.kmh !== this.establishedLimit
         && this.window.slice(-3).some(point => {
@@ -299,9 +303,13 @@ export class RoadLimits {
             || point.match.offset + sampleRadius > point.match.edge.length;
         })) {
       this.warningId = null;
-      return (this.reading = unknown('uncertain'));
+      return (this.reading = current ?? unknown('uncertain'));
     }
     this.establishedLimit = match.edge.kmh;
+    if (current && (!('kmh' in current.current) || current.current.kmh !== match.edge.kmh)) {
+      this.warningId = null;
+      return (this.reading = current);
+    }
     const next = this.predict(match, radius);
     this.warningId = 'id' in next ? next.id : null;
     return (this.reading = { current: { kmh: match.edge.kmh }, next });

@@ -123,3 +123,24 @@ def test_legacy_geometry_uses_saved_bounds_when_over_budget(monkeypatch):
     assert event['bounds'] == normal['bounds']
     assert situations.affects_edge(event, 'FV862', [[18.926, 69.646], [18.927, 69.646]])
     assert not situations.affects_edge(event, 'FV862', [[18.73, 69.63], [18.75, 69.64]])
+
+
+
+def test_only_complete_structured_periods_narrow_situation_validity():
+    from app.road_situation_source import active, active_periods, next_change
+
+    begin = datetime(2026, 12, 2, 6, tzinfo=UTC)
+    end = begin + timedelta(days=2, hours=14)
+    first = begin + timedelta(hours=14)
+    second = begin + timedelta(days=1)
+    data = {'numPeriods': 2, 'activePeriods':
+            f'[{begin.isoformat()},{first.isoformat()}][{second.isoformat()},{end.isoformat()}]'}
+    periods = active_periods(data, begin, end)
+    event = {'start': begin.isoformat(), 'end': end.isoformat(), 'periods': periods}
+    pause = begin + timedelta(hours=18)
+    assert active([event], pause) == []
+    assert next_change([event], pause) == second
+    assert active([event], second) == [event]
+    assert next_change([event], second) == end
+    assert active_periods({**data, 'numPeriods': 3}, begin, end) is None
+    assert active([event | {'periods': None}], pause)

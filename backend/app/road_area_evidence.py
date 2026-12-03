@@ -339,7 +339,7 @@ def collect_area(day, box, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--date', required=True, type=date.fromisoformat)
-    parser.add_argument('--box', nargs=4, type=float, default=[18.70, 69.59, 19.14, 69.77],
+    parser.add_argument('--box', nargs=4, type=float, default=[18.70, 69.54, 19.14, 69.77],
                         metavar=('WEST', 'SOUTH', 'EAST', 'NORTH'))
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
