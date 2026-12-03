@@ -11,6 +11,7 @@ from time import monotonic
 from zipfile import ZipFile
 
 HOST = 'storage.googleapis.com'
+ARCHIVE_DEADLINE_SECONDS = 120
 FILES = (
     ('routes', '/marduk-production/outbound/netex/rb_tro-aggregated-netex.zip', 16_000_000),
     ('quays', '/marduk-production/tiamat/CurrentAndFuture_latest.zip', 60_000_000),
@@ -18,7 +19,7 @@ FILES = (
 
 
 def download(path, maximum):
-    deadline = monotonic() + 45
+    deadline = monotonic() + ARCHIVE_DEADLINE_SECONDS
     with closing(HTTPSConnection(HOST, timeout=8)) as connection:
         connection.request('GET', path, headers={'User-Agent': 'IBE160-Bussassistent-route-import/1.0',
                                                   'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache'})
