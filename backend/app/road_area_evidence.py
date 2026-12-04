@@ -21,7 +21,8 @@ from app.road_evidence import BASE, NETWORK, NoRedirect, unique_json_members, re
 PAGE_SIZE = 700
 MAX_PAGES = 40
 MAX_PAGE_BYTES = 12_000_000
-PILOT_BOX = (18.70, 69.52, 19.16, 69.77)
+# Include Steinnes snuplass and the approach along Tønsvikvegen.
+PILOT_BOX = (18.70, 69.52, 19.22, 69.77)
 # Shared across the network and all three object series. Separate from the
 # compressed archive cap because the source is decoded before publication.
 MAX_SOURCE_BYTES = 64_000_000

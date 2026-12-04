@@ -51,6 +51,7 @@ def test_only_snapshots_fetched_for_current_field_can_qualify_limits():
     for longitude, latitude in ((west, south), (east, south), (east, north), (west, north)):
         assert f'{longitude:.2f} {latitude:.2f}' in cql
     assert south < 69.529149 < north
+    assert west < 19.210386 < east and south < 69.765039 < north
 
     class Source:
         def __init__(self, url):
@@ -65,7 +66,7 @@ def test_only_snapshots_fetched_for_current_field_can_qualify_limits():
         def fetchone(self):
             return {'events': parse(snapshot())['events'], 'observed_at': NOW} if self.match else None
 
-    previous = situations.url().replace('69.52', '69.54').replace('19.16', '19.14')
+    previous = situations.url().replace('19.22', '19.16')
     assert situations.latest(Source(previous), NOW) == ([], None)
     events, lease = situations.latest(Source(situations.url()), NOW)
     assert len(events) == 1 and lease == NOW + situations.LEASE
