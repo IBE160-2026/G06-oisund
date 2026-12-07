@@ -33,7 +33,7 @@ def corridor(name, road_reference):
     return ''
 
 
-def expected_limit(edge, day, active):
+def expected_limit(edge, day, active, now=None):
     if not edge['direction_verified']:
         return None, 'unresolved-direction'
     evidence = edge['speed_evidence']
@@ -51,7 +51,8 @@ def expected_limit(edge, day, active):
             speed, basis = inherited, 'registered-parent'
         elif speed is not None and speed != inherited:
             return None, 'parent-unresolved-or-different'
-    if speed is not None and any(situations.affects_edge(event, edge['road_reference'], edge['shape']) for event in active):
+    if speed is not None and any(situations.affects_edge(
+            event, edge['road_reference'], edge['shape'], now=now, registered=True) for event in active):
         return None, 'active-situation'
     return speed, basis
 
@@ -93,11 +94,13 @@ def inspect(raw, capture, now, response=None):
     for edge in graph:
         name = names[edge['reference']]
         actual = published.get(edge['id'])
-        expected, basis = expected_limit(edge, day, active)
+        expected, basis = expected_limit(edge, day, active, now)
         status = 'missing' if actual is None else 'match'
         if actual is not None and (actual['kmh'] != expected or actual['shape'] != edge['shape']
                                    or actual['from'] != str(edge['from']) or actual['to'] != str(edge['to'])
-                                   or actual['successors'] != edge['successors']):
+                                   or actual['successors'] != edge['successors']
+                                   or any(actual.get(key, False) != edge.get(key, False)
+                                          for key in ('elevations', 'splitStart', 'splitEnd'))):
             status = 'mismatch'
         yield {'edge': edge['id'], 'corridor': corridor(name, edge['road_reference']), 'road': edge['road_reference'],
                'name': name, 'from': edge['from'], 'to': edge['to'], 'expected_kmh': expected,

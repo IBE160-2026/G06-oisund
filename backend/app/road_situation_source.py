@@ -1,7 +1,7 @@
 """Bounded ingest of the public SituationSimple publication for Tromsø."""
 
 import argparse
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import json
@@ -10,6 +10,7 @@ import re
 import sys
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
+from zoneinfo import ZoneInfo
 
 from .road_evidence import NoRedirect, reject_json_constant, unique_json_members
 from .road_area_evidence import PILOT_BOX
@@ -30,6 +31,13 @@ GEOMETRIES = {
 }
 ROAD = re.compile(r'^([ERFKSP])V?([1-9][0-9]{0,6})(?=\s|$)')
 FIELD = PILOT_BOX
+# Frozen December 7 SituationSimple revision describes work on the cycle lane.
+# The field operator observed no signed restriction during ordinary travel.
+BRIDGE_CYCLE_RECORD = '36e58806-8940-4526-a77a-a6e7b159aa41_1'
+BRIDGE_CYCLE_REVISION = 'e62721ada0ebf6e9e29203b84bd3d7adb5a16bdf71fe59e129964d98fbe6e2fa'
+BRIDGE_CYCLE_INTERVAL = ('2026-11-19T23:00:00+00:00', '2026-12-19T22:59:00+00:00')
+BRIDGE_DAYTIME = (time(7), time(19))
+OSLO = ZoneInfo('Europe/Oslo')
 
 
 class GeometryBudget:
@@ -67,10 +75,11 @@ def instant(value):
     return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
 
 
-def road_number(value):
+def road_number(value, *, whole=False):
     if not isinstance(value, str):
         return None
-    match = ROAD.match(value.upper().strip())
+    value = value.upper().strip()
+    match = ROAD.fullmatch(value) if whole else ROAD.match(value)
     return ''.join(match.groups()) if match else None
 
 
@@ -234,7 +243,7 @@ def parse(raw, header_date, now):
         start, end = instant(properties.get('startTime')), instant(properties.get('endTime'))
         if start is not None and end is not None and start >= end:
             start = end = None
-        event = {'record': record, 'situation': situation, 'road': road_number(properties.get('roadNumber')),
+        event = {'record': record, 'situation': situation, 'road': road_number(properties.get('roadNumber'), whole=True),
                  'bounds': bbox, 'point': bool(geometry and geometry['type'] in ('Point', 'MultiPoint')),
                  'speed_management': properties.get('situationType') == 'SpeedManagement',
                  'linework': linework, 'start': start.isoformat() if start else None,
@@ -272,8 +281,21 @@ def active(events, now):
 
 
 def next_change(events, now):
-    return min((stamp for event in events for interval in event_intervals(event)
+    return min((stamp for event in events for interval in (*event_intervals(event), *bridge_daytime_intervals(event, now))
                 for stamp in interval if stamp is not None and stamp > now), default=None)
+
+
+def bridge_daytime_intervals(event, now):
+    if (event.get('record') != BRIDGE_CYCLE_RECORD or event.get('revision') != BRIDGE_CYCLE_REVISION
+            or event.get('road') != 'F862' or event.get('geometry_unqualified') or event.get('periods')
+            or (event['start'], event['end']) != BRIDGE_CYCLE_INTERVAL):
+        return ()
+    start, end = map(instant, BRIDGE_CYCLE_INTERVAL)
+    local = now.astimezone(OSLO).date()
+    return tuple((max(start, left), min(end, right)) for offset in range(2)
+                 for left, right in [tuple(datetime.combine(local + timedelta(days=offset), clock, OSLO)
+                                           for clock in BRIDGE_DAYTIME)]
+                 if max(start, left) < min(end, right) and now < min(end, right))
 
 
 def affects(event, road_reference, edge_bounds):
@@ -317,13 +339,20 @@ def geometry_groups(event):
             for line in event.get('linework') or () for start in range(0, max(1, len(line) - 1), limit)]
 
 
-def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None, groups=None):
+def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None, groups=None,
+                 now=None, registered=False):
+    road = road_number(road_reference)
+    if road and event['road'] and road != event['road']:
+        return False
+    if registered and road == 'F862' and now is not None and any(
+            start <= now < end for start, end in bridge_daytime_intervals(event, now)):
+        return False
     if budget is not None and not budget.take(1):
         return True
     if reviewed and event['speed_management'] and not event.get('geometry_unqualified') \
             and reviewed.get(event['record']) == event['revision']:
         return False
-    if event['bounds'] is None and road_reference is None:
+    if event['bounds'] is None and road is None:
         return True
     extent = edge_bounds if edge_bounds is not None else bounds(shape)
     if not affects(event, road_reference, extent):
