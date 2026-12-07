@@ -65,7 +65,9 @@ function validSummary(value: any): value is Summary {
 function ActivityComparison({ content, activity, index, match, unresolved }: { content: Content; activity: Activity; index: number; match?: ImportRouteMatch; unresolved: { start: boolean; end: boolean } }) {
   const original = originalActivity(content, activity.id);
   const pending = (field: string) => field === 'start' ? unresolved.start : field === 'end' ? unresolved.end : false;
-  const unknowns = currentUnknowns(match?.outcome === 'matched' ? { ...activity, direction: match.direction } : activity).filter(label => !(label === 'start' && unresolved.start) && !(label === 'slutt' && unresolved.end));
+  const unknowns = currentUnknowns(match?.outcome === 'matched'
+    ? { ...activity, direction: match.effectiveDirection === undefined ? match.direction : match.effectiveDirection }
+    : activity).filter(label => !(label === 'start' && unresolved.start) && !(label === 'slutt' && unresolved.end));
   const compared = fields.filter(([key]) => original && key in original);
   const changed = compared.some(([key]) => !pending(key) && !sameFact(key, activity[key], original![key]));
   return <>
@@ -73,7 +75,7 @@ function ActivityComparison({ content, activity, index, match, unresolved }: { c
     {(unresolved.start || unresolved.end) && <p className="pending-time">Inntastet {unresolved.start && unresolved.end ? 'start og slutt' : unresolved.start ? 'start' : 'slutt'} er uavklart. Kontroller dato og klokkeslett. Inndata er beholdt.</p>}
     {unknowns.length > 0 && <p className="current-unknown">Gjeldende ukjente fakta: {unknowns.join(', ')}. Tomme steder betyr ukjent. Utkastet er ikke bekreftet.</p>}
     {match && <p className={match.outcome === 'matched' ? 'draft-entur-match' : 'current-unknown'}>
-      {match.outcome === 'matched' ? (match.provider ?? 'Entur') + ' · ' : 'Kontroller tur ' + (activity.trip || 'uten turnummer') + ' · '}{routeMatchDescription(match, activity.direction)}
+      {match.outcome === 'matched' ? `Retning fra ${match.provider ?? 'Entur'}: ` : 'Kontroller tur ' + (activity.trip || 'uten turnummer') + ' · '}{routeMatchDescription(match, activity.direction)}
     </p>}
     {changed && <p className="correction-marker">Manuelt rettet fra opprinnelig tolkning. Åpne sammenligningen for feltverdier.</p>}
     {original && <details className="activity-comparison"><summary>Opprinnelig og gjeldende · aktivitet {index + 1}</summary><dl>{compared.map(([key, label]) => <div className="comparison-fact" key={key}><dt>{label}{!pending(key) && !sameFact(key, activity[key], original[key]) && <span className="correction-marker"> · Manuelt rettet</span>}</dt><dd>Opprinnelig: {displayFact(key, original[key]) ?? 'Ukjent'}</dd><dd>Gjeldende: {pending(key) ? 'Inntastet tidspunkt er uavklart; inndata er beholdt.' : displayFact(key, activity[key]) ?? 'Ukjent'}</dd></div>)}</dl><p>Retning, usikkerhetsnotat og kilde / manuell rettelse har ikke eget sammenligningsgrunnlag. Notater kan komme fra importen eller være manuelt skrevet.</p></details>}
@@ -82,8 +84,11 @@ function ActivityComparison({ content, activity, index, match, unresolved }: { c
 
 export function PrivateDrafts({ upload, request, mutation, dirtyChanged, settingsBlocked, expired, suspended, workspaceVisible, sessionExpiresAt }: Props) {
   const [screen, setScreen] = useState<'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan'>('upload');
+  const [resumePending, setResumePending] = useState(true);
+  const [testTripOpening, setTestTripOpening] = useState(true);
+  const opening = resumePending || screen === 'upload' && testTripOpening;
   const preparationTitle = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (screen === 'upload') preparationTitle.current?.focus(); if (screen === 'editor') title.current?.focus(); }, [screen]);
+  useEffect(() => { if (screen === 'upload' && !opening) preparationTitle.current?.focus(); if (screen === 'editor') title.current?.focus(); }, [screen, opening]);
   const [registryOpen, setRegistryOpen] = useState(false), [registryNavigation, setRegistryNavigation] = useState(0);
   const [registryDirty, setRegistryDirty] = useState(false);
   const [confirmationLocked, setConfirmationLocked] = useState(false);
@@ -430,7 +435,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
     if (value !== undefined) next.push({ from_activity_id: id, vehicle_duty: value, realtime_duty: dutySuffix(value) });
     edit({ ...content, vehicle_duty_changes: next });
   }
-  return <div className="private-drafts" hidden={suspended}><section aria-label="Private utkast">
+  return <div className="private-drafts" hidden={suspended}><section aria-label="Private utkast" hidden={opening}>
     {(() => {
       const locked = confirmationLocked || routeLocked || !!pending || !!pendingDelete || busy || suspended;
       const destination = screen === 'approval' || screen === 'plan' || screen === 'editor' ? screen : 'upload';
@@ -539,7 +544,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
     {comparison && <section aria-label="Sammenlign versjoner"><h3>Lagret versjon {comparison.revision}</h3><p>Lokale endringer står i skjemaet. Last inn lagret versjon for å forkaste dem.</p><dl><dt>Tjenestedato</dt><dd>{comparison.draft.service_date ?? 'Ukjent'}</dd><dt>Vognløp</dt><dd>{comparison.draft.vehicle_duty ?? 'Ukjent'}</dd><dt>Sanntidsverdi</dt><dd>{comparison.draft.realtime_duty ?? 'Ukjent'}</dd><dt>Buss/vogn</dt><dd>{comparison.draft.physical_bus ?? 'Ukjent'}</dd></dl><ol>{comparison.draft.activities.map((activity, index) => <li key={activity.id}><dl><dt>Gjeldende vognløp</dt><dd>{effectiveDuty(comparison.draft, index) ?? 'Ukjent'} · sanntidsverdi {dutySuffix(effectiveDuty(comparison.draft, index)) ?? 'Ukjent'}</dd>{fields.map(([key, label]) => <div className="fact" key={key}><dt>{label}</dt><dd>{displayFact(key, activity[key]) ?? 'Ukjent'}</dd></div>)}</dl></li>)}</ol><button onClick={() => { if (window.confirm('Forkaste lokale endringer og laste lagret versjon?')) void reopen(comparison.id, true); }}>Last inn lagret versjon</button></section>}
     </div></fieldset>
     </section>
-    <PrivateConfirmation sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
-    <PrivateTestTrip request={request} mutation={mutation} suspended={suspended} enabled={workspaceVisible && (screen === 'upload' || screen === 'plan')}/>
+    <PrivateConfirmation workspaceOpening={opening} resumePending={resumePending} resumeChecked={() => setResumePending(false)} sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
+    <PrivateTestTrip request={request} mutation={mutation} suspended={suspended} openingChanged={setTestTripOpening} enabled={workspaceVisible && (screen === 'upload' || screen === 'plan')}/>
   </div>;
 }

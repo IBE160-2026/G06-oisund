@@ -36,6 +36,8 @@ async function fixture(page: Page, baseURL: string | undefined) {
     if (path === '/auth/logout' && request.method() === 'POST') { if (state.logoutFails) { await reply(503, { detail: 'Synthetic logout unavailable.' }); return; } state.loggedIn = false; await reply(200, { revoked: true }); return; }
     if (!state.loggedIn) { await reply(401, { detail: 'Logg inn på nytt.' }); return; }
     if (path === '/auth/session') { await reply(200, session); return; }
+    if (path === '/driving-resume') { await reply(200, { workday_id: null, revision: 0 }); return; }
+    if (path === '/test-trip') { await reply(200, { trip: null }); return; }
     if (path === '/drafts') { await reply(200, { drafts: [], next_cursor: null }); return; }
     if (path === '/workdays') { await reply(200, { workdays: [], next_cursor: null }); return; }
     if (path === '/imports/pdf') {

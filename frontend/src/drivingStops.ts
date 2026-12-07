@@ -3,9 +3,14 @@ import { usePositionAssistance } from './PositionAssistance';
 import { distanceMetres, fixAge, RAW_FIX_GAP_MS } from './positionSource';
 import { StopProgression, StopRecovery, type StopCall, type StopAssertion } from './stopProgression';
 import { readStopProjection, usePositionAnchor, type PositionAnchorContinuity, type StopAuthority, type StopProjection } from './positionAnchorClient';
+import type { RoadRoute } from './roadLimits';
 
 export type DrivingStopState = { calls: StopCall[]; position: number | null; phase: 'unknown' | 'remembered' | 'manual' | 'here' | 'moving' | 'located-between' };
 const emptyCalls: StopCall[] = [];
+
+export function drivingRoadRoute(calls: readonly StopCall[]): RoadRoute {
+  return calls.flatMap(call => call.path_from_previous ? [call.path_from_previous] : []);
+}
 
 export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefined, save: (estimate: StopAssertion, stop: StopCall) => void, ready = true) {
   const access = usePositionAssistance();
@@ -90,7 +95,7 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
         const travelling = !unreliable && currentState.reason === 'tracking' && tracker.supportsTravel();
         const needsRecovery = !estimate && currentState.reason !== 'protecting'
           && (!located?.coordinates || unreliable || outside && !travelling);
-        if (needsRecovery) {
+        if (needsRecovery || recovery.betweenStops && !estimate) {
           const match = recovery.locate(calls, located?.position ?? 0, fix);
           if (match?.atStop) {
             const recovered: StopAssertion = {occurrenceId: match.call.occurrence_id, basis: 'gps', evidenceAt: fix.acquiredAt};

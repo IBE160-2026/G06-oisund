@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { X43 } from './field-route-fixture';
+import { X43_INBOUND_PATHS } from './field-x43-paths';
+import { distanceMetres } from '../src/positionSource';
 
 const project = process.env.COMPOSE_PROJECT_NAME ?? '';
 const origin = process.env.V2_FIELD_UI ?? 'http://127.0.0.1:21651';
 const privateApi = process.env.V2_FIELD_API ?? 'http://127.0.0.1:21653';
-test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203'].includes(project), 'Requires the disposable field-fixes stack');
+test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207'].includes(project), 'Requires the disposable field-fixes stack');
 test.use({baseURL: origin});
 
 test('unassigned bus gates driving and the same browser session can resume', async ({page, browser}) => {
@@ -65,6 +68,22 @@ with httpx.Client(base_url=URL) as client:
   await expect(driving).toHaveAttribute('data-workday-id', workdayId);
   const wakeEvents = () => page.evaluate(() => (window as Window & {wakeLockEvents?: string[]}).wakeLockEvents);
   await expect.poll(wakeEvents).toContain('request');
+  let sessionUnavailable = true;
+  let failedChecks = 0;
+  const sessionRoute = privateApi + '/auth/session';
+  await page.route(sessionRoute, route => {
+    if (!sessionUnavailable) return route.continue();
+    failedChecks++;
+    return route.fulfill({status: 503, json: {detail: 'Service temporarily unavailable'}});
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => failedChecks).toBeGreaterThan(0);
+  await expect(driving).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Mine utkast'})).toHaveCount(0);
+  await expect.poll(() => failedChecks).toBeGreaterThan(1);
+  sessionUnavailable = false;
+  await expect(driving).toHaveAttribute('data-workday-id', workdayId);
+  await page.unroute(sessionRoute);
   const changeVisibility = (visibility: 'hidden' | 'visible') => page.evaluate(value => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -75,8 +94,16 @@ with httpx.Client(base_url=URL) as client:
   await changeVisibility('visible');
   await expect(driving).toHaveAttribute('data-workday-id', workdayId);
   await expect.poll(async () => (await wakeEvents())?.filter(event => event === 'request').length).toBeGreaterThan(1);
+  let releasePointer!: () => void;
+  const waitForPointer = new Promise<void>(resolve => { releasePointer = resolve; });
+  const pointerRoute = privateApi + '/driving-resume';
+  await page.route(pointerRoute, async route => { await waitForPointer; await route.continue(); });
   await page.reload();
+  await expect(page.getByText('Kontrollerer om kjøring skal gjenopptas …')).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Mine utkast'})).toHaveCount(0);
+  releasePointer();
   await expect(driving).toHaveAttribute('data-workday-id', workdayId);
+  await page.unroute(pointerRoute);
   await expect.poll(wakeEvents).toContain('request');
   const otherContext = await browser.newContext();
   try {
@@ -135,7 +162,20 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   const trip = {id: 'fictive-x43', line_code: 'X43', direction: 'inbound', headsign: 'Sentrum',
     position: 1, position_confirmed: false, progress_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 3_600_000).toISOString(), calls};
-  await page.route(privateApi + '/test-trip', route => route.fulfill({json: {trip}}));
+  let permitTrip!: () => void;
+  let heldTrip: Promise<void> | undefined = new Promise(resolve => { permitTrip = resolve; });
+  let tripUnavailable = false;
+  let failedTripReads = 0;
+  await page.route(privateApi + '/test-trip', async route => {
+    const held = heldTrip;
+    heldTrip = undefined;
+    await held;
+    if (tripUnavailable) {
+      failedTripReads++;
+      return route.fulfill({status: 503, json: {detail: 'Test trip temporarily unavailable'}});
+    }
+    return route.fulfill({json: {trip}});
+  });
   await page.route(privateApi + '/test-trip/progress', route => {
     trip.position = route.request().postDataJSON().position;
     trip.position_confirmed = true;
@@ -164,6 +204,9 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   await page.getByLabel('Passord', {exact: true}).fill(password);
   await page.getByRole('button', {name: 'Logg inn', exact: true}).click();
   const driving = page.getByRole('main', {name: 'Kjørevisning for testtur'});
+  await expect(page.getByText('Gjenopptar kjøring …', {exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Mine utkast'})).toHaveCount(0);
+  permitTrip();
   await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
   const watch = () => page.evaluate(() => (window as any).hasFieldWatch());
   await expect.poll(watch).toBe(true);
@@ -207,13 +250,28 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   await expect.poll(wakeEvents).toContain('request');
   await visibility('hidden');
   const resuming = page.getByRole('main', {name: 'Gjenopptar testtur'});
-  await expect(resuming).toBeVisible();
+  await expect(resuming).toHaveCount(0);
   await expect.poll(wakeEvents).toContain('release');
+  tripUnavailable = true;
   await visibility('visible');
+  await expect.poll(() => failedTripReads).toBeGreaterThan(0);
+  await expect(page.getByRole('status', {name: 'Tilgangsstatus'})).toContainText('Tilgangen kan ikke bekreftes');
+  await expect(page.getByRole('button', {name: 'Kontroller tilgang igjen'})).toBeVisible();
+  await expect(driving).toHaveCount(0);
+  expect((await page.request.get(privateApi + '/auth/session')).status()).toBe(200);
+  tripUnavailable = false;
   await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
   await expect(page.getByRole('heading', {name: 'Dagen din', exact: true})).toHaveCount(0);
   await expect.poll(async () => (await wakeEvents()).filter(event => event === 'request').length).toBeGreaterThan(1);
-  await driving.getByRole('button', {name: 'Til Dagen din'}).click();
+  await visibility('hidden');
+  await expect(driving).toHaveCount(0);
+  heldTrip = new Promise(resolve => { permitTrip = resolve; });
+  await visibility('visible');
+  await expect(resuming).toBeVisible();
+  await resuming.getByRole('button', {name: 'Til Dagen din'}).click();
+  permitTrip();
+  await expect(page.getByRole('button', {name: 'Gjenoppta testtur'})).toBeVisible();
+  await expect(driving).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('button', {name: 'Gjenoppta testtur'})).toBeVisible();
   await expect(driving).toHaveCount(0);
@@ -221,9 +279,87 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   await expect(driving).toBeVisible();
   await page.route('**/auth/session', route => route.fulfill({status: 401, json: {detail: 'Innlogging kreves.'}}));
   await visibility('hidden');
-  await expect(resuming).toBeVisible();
+  await expect(driving).toHaveCount(0);
   await visibility('visible');
   await expect(page.getByRole('heading', {name: 'Logg inn'})).toBeVisible();
   await expect(driving).toHaveCount(0);
   await expect(resuming).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Kontroller tilgang igjen'})).toHaveCount(0);
+  await page.unroute('**/auth/session');
+  await page.getByLabel('Brukernavn').fill(account);
+  await page.getByLabel('Passord', {exact: true}).fill(password);
+  await page.getByRole('button', {name: 'Logg inn', exact: true}).click();
+  await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
+  let denied = 0;
+  await page.route('**/auth/session', route => {
+    denied++;
+    return route.fulfill({status: 403, json: {detail: 'Tilgang avvist.'}});
+  });
+  await visibility('hidden');
+  await visibility('visible');
+  await expect(page.getByRole('heading', {name: 'Logg inn'})).toBeVisible();
+  await expect(driving).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Mine utkast'})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'Kontroller tilgang igjen'})).toHaveCount(0);
+  expect(denied).toBeGreaterThan(0);
+  const denialsAtSignOut = denied;
+  // Revalidation and a driving read can both be in flight before access closes.
+  // A terminal response must not schedule a new check after sign-out.
+  await page.waitForTimeout(1000);
+  expect(denied).toBe(denialsAtSignOut);
+});
+
+test('dated X43 detour highlights the approaching stop without saving a false arrival', async ({page}) => {
+  const account = 'synthetic-field-' + randomBytes(8).toString('hex');
+  const password = randomBytes(24).toString('hex');
+  execFileSync('docker', ['exec', '-i', project + '-private-api-1', 'python', '-'], {
+    input: 'from app.auth import provision\nprovision(' + JSON.stringify(account) + ', ' + JSON.stringify(password) + ')',
+  });
+  await page.addInitScript(() => {
+    let watch: PositionCallback | undefined;
+    Object.defineProperty(navigator.geolocation, 'watchPosition', {value: (next: PositionCallback) => { watch = next; return 1; }});
+    Object.defineProperty(navigator.geolocation, 'clearWatch', {value: () => { watch = undefined; }});
+    Object.assign(window, {hasX43Watch: () => !!watch, x43Fix: (latitude: number, longitude: number) => watch?.({
+      timestamp: Date.now(), coords: {latitude, longitude, accuracy: 1, speed: 6, heading: null, altitude: null,
+        altitudeAccuracy: null, toJSON: () => ({})}, toJSON: () => ({}),
+    })});
+  });
+  const calls = X43.map(([name, quay_id, stop_place_id, [latitude, longitude]], index) => ({
+    name, quay_id, stop_place_id, position: index + 1, occurrence_id: 'x43-official-' + index,
+    coordinates: {latitude, longitude, revision: 'r1', mapping_revision: 'm1', stop_place_version: '1', quay_version: '1'},
+    path_from_previous: X43_INBOUND_PATHS[name], arrival: null, departure: null, coordinate_issue: null,
+  }));
+  const destination = calls.findIndex(call => call.name === 'UiT/Planetariet');
+  const path = calls[destination].path_from_previous;
+  const trip = {id: 'x43-dated-field', line_code: 'X43', direction: 'inbound', headsign: 'Sentrum',
+    position: calls[destination - 2].position, position_confirmed: true, calls,
+    progress_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 3_600_000).toISOString()};
+  let writes = 0;
+  await page.route(privateApi + '/test-trip', route => route.fulfill({json: {trip}}));
+  await page.route(privateApi + '/test-trip/progress', route => { writes++; return route.abort(); });
+  await page.goto(origin + '/private');
+  await page.getByLabel('Brukernavn').fill(account);
+  await page.getByLabel('Passord', {exact: true}).fill(password);
+  await page.getByRole('button', {name: 'Logg inn', exact: true}).click();
+  const driving = page.getByRole('main', {name: 'Kjørevisning for testtur'});
+  await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
+  await expect.poll(() => page.evaluate(() => (window as any).hasX43Watch())).toBe(true);
+  const legs = path.slice(1).map(([latitude, longitude], index) => {
+    const [fromLat, fromLon] = path[index];
+    return {fromLat, fromLon, latitude, longitude, length: distanceMetres({latitude, longitude}, {latitude: fromLat, longitude: fromLon})};
+  });
+  const leg = legs.reduce((longest, next) => next.length > longest.length ? next : longest);
+  const point = (part: number) => [leg.fromLat + part * (leg.latitude - leg.fromLat), leg.fromLon + part * (leg.longitude - leg.fromLon)] as const;
+  const emit = (coords: readonly [number, number]) => page.evaluate(value => (window as any).x43Fix(...value), coords);
+  const detour = point(.35);
+  await emit([detour[0] + .005, detour[1]]);
+  const stops = driving.getByRole('list', {name: 'Holdeplassprogresjon'});
+  await expect(stops).not.toHaveAttribute('data-phase', 'located-between');
+  for (const metres of [0, 15, 30, 30]) {
+    await page.waitForTimeout(3100);
+    await emit(point(.35 + metres / leg.length));
+  }
+  await expect(stops).toHaveAttribute('data-phase', 'located-between');
+  await expect(stops.locator('.focus-stop')).toContainText('UiT/Planetariet');
+  expect(writes).toBe(0);
 });

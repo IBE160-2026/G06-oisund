@@ -59,7 +59,7 @@ export function Facts({ content, classifications = {}, historical = false }: { c
     </>;
 }
 
-export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt }: Props) {
+export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt, workspaceOpening, resumePending, resumeChecked }: Props & { workspaceOpening: boolean; resumePending: boolean; resumeChecked: () => void }) {
   const [noticeReaderOpen, setNoticeReaderOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(0);
   const [openLists, setOpenLists] = useState<Set<string>>(() => new Set());
@@ -115,29 +115,45 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const reviewRead = useRef<{ selected: string; generation: number } | null>(null);
   const planRead = useRef<{ id: string; generation: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const resumeChecked = useRef(false);
+  const [resumeError, setResumeError] = useState(false);
+  const [resumeRetry, setResumeRetry] = useState(0);
   useEffect(() => {
-    if (suspended || !workspaceVisible || resumeChecked.current) return;
-    if (screen !== 'upload' || plan) { resumeChecked.current = true; return; }
+    if (suspended || !workspaceVisible || !resumePending) return;
+    if (screen !== 'upload' || plan) { resumeChecked(); return; }
     let active = true;
+    let timer: number | undefined;
+    const delays = [750, 1500, 3000];
+    let attempts = 0;
+    setResumeError(false);
     const version = presentation.current.version, baseline = reading.current;
     const valid = () => active && alive.current && reading.current === baseline
       && presentation.current.version === version && !busLockedRef.current;
-    void (async () => {
+    const restore = async () => {
       try {
         const pointer = readDrivingResume(await request('/driving-resume'));
         if (!valid()) return;
-        if (!pointer.workday_id) { resumeChecked.current = true; return; }
-        const value = await request('/workdays/' + pointer.workday_id);
-        if (!valid() || !validPlan(value) || value.id !== pointer.workday_id) return;
-        resumeChecked.current = true;
-        setResumePlan(value.id);
-        setPlan(value);
-        showPlan();
-      } catch { /* A manual plan can still be opened from the list. */ }
-    })();
-    return () => { active = false; };
-  }, [suspended, workspaceVisible, screen, plan]);
+        if (pointer.workday_id) {
+          const value = await request('/workdays/' + pointer.workday_id);
+          if (!valid()) return;
+          if (!validPlan(value) || value.id !== pointer.workday_id) throw Error();
+          setResumePlan(value.id);
+          setPlan(value);
+          showPlan();
+        }
+        resumeChecked();
+      } catch (error: any) {
+        if (!valid()) return;
+        if ([404, 410].includes(error?.status)) resumeChecked();
+        else if (error?.status !== 401) {
+          const delay = delays[attempts++];
+          if (delay === undefined) setResumeError(true);
+          else timer = window.setTimeout(() => void restore(), delay);
+        }
+      }
+    };
+    void restore();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [suspended, workspaceVisible, screen, plan, resumePending, resumeRetry]);
   const selected = saved ? saved.id + ':' + saved.revision : '';
   useEffect(() => { availabilityRef.current = { bus: true, start: true }; setPlanAvailable(true); }, [plan?.id, planOpen]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -368,7 +384,15 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
       }
     } finally { if (alive.current) setBusy(false); }
   }
-  return <section className="private-confirmation" aria-label="Bekreft plan" aria-busy={busy}>
+  return <>
+    {resumePending && <div>
+      <p role="status">{resumeError ? 'Kunne ikke kontrollere lagret kjøring.' : 'Kontrollerer om kjøring skal gjenopptas …'}</p>
+      {resumeError && <div className="controls">
+        <button type="button" onClick={() => setResumeRetry(value => value + 1)}>Kontroller lagret kjøring igjen</button>
+        <button type="button" onClick={resumeChecked}>Åpne arbeidsrommet</button>
+      </div>}
+    </div>}
+    <section className="private-confirmation" hidden={workspaceOpening} aria-label="Bekreft plan" aria-busy={busy}>
     <p role="status" aria-label="Bekreftelsesstatus">{message}</p>
     <div hidden={screen !== 'approval' || notices.screen !== 'day'}>
     <h2 ref={title} tabIndex={-1}>Gjennomgå og bekreft</h2>
@@ -409,5 +433,6 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     {items.length === 0 && <p>{listLoaded ? 'Ingen bekreftede planer.' : 'Vent på planlisten eller velg Oppdater planlisten.'}</p>}<ul>{items.map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
     {cursor && <button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list(true)}>Last flere planer</button>}
     </div>
-  </section>;
+    </section>
+  </>;
 }

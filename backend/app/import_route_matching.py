@@ -18,6 +18,8 @@ ALIASES = {
     'universitetssykehuset nord norge': 'unn',
     'universitetssykehuset': 'unn',
 }
+DIRECTIONS = {'outbound': 'Utgående', 'inbound': 'Inngående'}
+DIRECTION_TERMS = {'utgaende': 'outbound', 'outbound': 'outbound', 'inngaende': 'inbound', 'inbound': 'inbound'}
 
 
 def stop_name(value):
@@ -73,10 +75,8 @@ def activity_match(conn, content, activity, now, days):
             matches.extend((day, journey, a, b) for a in first for b in last if a < b)
     if len(matches) == 1:
         day, journey, first, last = matches[0]
-        manual_direction = stop_name(activity.direction)
-        if manual_direction in {'utgaende', 'inngaende', 'outbound', 'inbound'} and manual_direction not in (
-            ('utgaende', 'outbound') if journey['direction'] == 'outbound' else ('inngaende', 'inbound')
-        ):
+        manual_direction = DIRECTION_TERMS.get(stop_name(activity.direction))
+        if journey['direction'] not in DIRECTIONS or manual_direction and manual_direction != journey['direction']:
             return 'conflicting-facts', None
         return 'matched', (day, journey, first, last)
     if len(matches) > 1:
@@ -94,7 +94,7 @@ def imported_trips(content):
 
 
 def direction_label(journey, first):
-    direction = {'outbound': 'Utgående', 'inbound': 'Inngående'}[journey['direction']]
+    direction = DIRECTIONS[journey['direction']]
     return direction, journey['calls'][first - 1]['headsign'] or journey['headsign']
 
 

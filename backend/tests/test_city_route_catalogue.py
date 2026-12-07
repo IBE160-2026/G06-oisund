@@ -180,6 +180,10 @@ def test_413_morning_import_freezes_order_and_first_stop(
         assert (match['outcome'], match['direction'], match['journey_id'], match['start_position'], match['end_position']) == (
             'matched', 'Inngående', journey['journey_id'], 1, count,
         )
+        trip = next(item for item in facts['activities'] if item['type'] == 'trip')
+        assert trip['direction'] is None
+        if code in ('1002', '1006'):
+            trip['direction'] = 'inbound'
         # Keep the workday editable when this archived test is run later.
         if datetime.now(route_source.OSLO).date() > day:
             signoff = (datetime.now(route_source.OSLO) + timedelta(hours=1)).isoformat(timespec='seconds')
@@ -188,6 +192,7 @@ def test_413_morning_import_freezes_order_and_first_stop(
         assert response.status_code == 200, response.text
         draft = response.json()
         activity = next(item['id'] for item in draft['draft']['activities'] if item['type'] == 'trip')
+        assert next(item['direction'] for item in draft['draft']['activities'] if item['id'] == activity) == trip['direction']
         resolved = client.post(f"/drafts/{draft['id']}/route-references/resolve", params={'revision': draft['revision']},
                                headers=headers(client))
         assert resolved.status_code == 200, resolved.text
@@ -201,6 +206,24 @@ def test_413_morning_import_freezes_order_and_first_stop(
         assert response.status_code == 200, response.text
         plan = response.json()
         path = '/workdays/' + plan['id']
+        reopened = client.get(path)
+        assert reopened.status_code == 200, reopened.text
+        for saved_plan in (plan, reopened.json()):
+            assert next(item['direction'] for item in saved_plan['draft']['activities'] if item['id'] == activity) == 'Inngående'
+        if code in ('1002', '1006'):
+            # Preserve an already confirmed plan from before the direction repair.
+            index = next(i for i, item in enumerate(plan['draft']['activities']) if item['id'] == activity)
+            field = ['activities', str(index), 'direction']
+            with database() as conn:
+                conn.execute("UPDATE workdays SET content=jsonb_set(content,%s,'\"inbound\"'::jsonb) WHERE id=%s",
+                             (field, plan['id']))
+            existing = client.get(path).json()
+            receipt = client.get('/workday-operations/' + command['operation_id']).json()
+            assert existing == plan == receipt['result']
+            with database() as conn:
+                stored = conn.execute('SELECT content#>>%s AS direction FROM workdays WHERE id=%s',
+                                      (field, plan['id'])).fetchone()
+            assert stored['direction'] == 'inbound'
         projection = client.get(path + '/position-coordinates/' + activity).json()
         calls = projection['calls']
         assert projection['route']['compatible']
