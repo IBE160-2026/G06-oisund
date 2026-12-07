@@ -101,7 +101,10 @@ def effective_revision(base, current_situations, boundaries, now, registered_rea
     crossed = sum(datetime.fromisoformat(value) <= now for value in boundaries or ())
     if not current_situations and not crossed and not registered_ready and upcoming is None and not legacy_review:
         return base
-    geometry_policy = 'bounded-datex' if current_situations else None
+    geometry_policy = ['explicit-road-datex', any(
+        start <= now < end for event in current_situations
+        for start, end in road_situation_source.bridge_daytime_intervals(event, now)
+    )] if current_situations else None
     material = json.dumps([base, current_situations, crossed, registered_ready,
                            upcoming.isoformat() if upcoming else None, legacy_review, geometry_policy],
                           sort_keys=True, separators=(',', ':'))
@@ -153,7 +156,9 @@ def effective_manifest(row, current_situations, lease, upcoming, now):
         registered = edge.pop('registeredKmh', None)
         registered_until = edge.pop('registeredUntil', None)
         restriction = edge.pop('temporaryRestriction', None)
-        if edge['kmh'] is None and registered_ready and (not registered_until or now < datetime.fromisoformat(registered_until)):
+        using_registered = (edge['kmh'] is None and registered_ready and registered is not None
+                            and (not registered_until or now < datetime.fromisoformat(registered_until)))
+        if using_registered:
             edge['kmh'] = registered
         if edge['kmh'] is None:
             continue
@@ -163,12 +168,14 @@ def effective_manifest(row, current_situations, lease, upcoming, now):
         affected = False
         if current_situations and not unavailable:
             shape = tuple(map(tuple, edge['shape']))
-            key = road_situation_source.road_number(road), road is None, min(shape, shape[::-1]), tuple(sorted(reviewed.items()))
+            key = (road_situation_source.road_number(road), min(shape, shape[::-1]),
+                   tuple(sorted(reviewed.items())), using_registered)
             if key not in geometry_results:
                 edge_bounds = road_situation_source.bounds(shape)
                 geometry_results[key] = any(
                     road_situation_source.affects_edge(event, road, shape, edge_bounds=edge_bounds,
                                                       budget=budget, reviewed=reviewed,
+                                                      now=now, registered=using_registered,
                                                       groups=event_geometry[event['record']])
                     for event in current_situations
                     if event['bounds'] is None or road_situation_source.affects(event, road, edge_bounds)

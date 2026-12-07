@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from copy import deepcopy
 from email.utils import format_datetime
 import json
+from pathlib import Path
 
 import pytest
 
@@ -112,6 +113,64 @@ def test_reported_line_excludes_distant_roads_inside_its_box():
     event, = parse(snapshot())['events']
     assert situations.affects_edge(event, 'FV862', [[18.926, 69.666], [18.927, 69.666]])
     assert not situations.affects_edge(event, 'FV862', [[18.926, 69.646], [18.927, 69.646]])
+
+
+def test_crossing_roads_use_explicit_road_identity_before_geometry():
+    sample = snapshot()
+    crossing = [[18.926, 69.666], [18.927, 69.666]]
+    event, = parse(sample)['events']
+    assert situations.affects_edge(event, 'FV862 S1D1 m695-1323', crossing)
+    assert not situations.affects_edge(event, 'EV8 S2D1 m10000-10239', crossing)
+    assert situations.affects_edge(event, None, crossing)
+    for road in ('E8', 'E8 / F862', None):
+        sample['features'][0]['properties']['roadNumber'] = road
+        event, = parse(sample)['events']
+        assert situations.affects_edge(event, 'EV8 S2D1 m10000-10239', crossing)
+    assert situations.affects_edge(event | {'bounds': None, 'road': 'F862'}, 'unqualified', crossing)
+
+
+def test_bridge_daytime_judgment_is_scoped_to_registered_limit_and_exact_notice():
+    from app.road_area_api import effective_manifest
+
+    midday = datetime(2026, 12, 7, 11, 30, tzinfo=UTC)
+    night = midday.replace(hour=22)
+    feature = (Path(__file__).parent / 'fixtures' / 'datex-tromsobrua-20261207.json').read_bytes()
+    clock = datetime(2026, 12, 7, 15, 5, 6, tzinfo=UTC)
+    cycle_works, = situations.parse(feature, 'Mon, 07 Dec 2026 15:05:05 GMT', clock)['events']
+    separate_works = cycle_works | {'record': 'independent-work'}
+    shape = cycle_works['linework'][0][:2]
+
+    def limits(events, now):
+        stamp = (now - timedelta(minutes=1)).isoformat()
+        lease = now + timedelta(minutes=5)
+        upcoming = situations.next_change(events, now)
+        row = {'revision': 'fixed-day', 'review': None, 'manifest': {
+            'registeredInteriors': True, 'checkedAt': stamp, 'retrievedAt': stamp,
+            'validUntil': (now + timedelta(days=1)).isoformat(),
+            'packages': [{'edges': [
+                {'shape': shape, 'roadReference': 'FV862 S1D1 m695-1323', 'kmh': None, 'registeredKmh': 50},
+                {'shape': shape, 'roadReference': 'EV8 S2D1 m10000-10239', 'kmh': None, 'registeredKmh': 50},
+                {'shape': shape, 'roadReference': 'FV862 S1D1 m695-1323', 'kmh': 40},
+            ]}],
+        }}
+        manifest, _, _ = effective_manifest(row, events, lease, upcoming, now)
+        return [edge['kmh'] for edge in manifest['packages'][0]['edges']], manifest
+
+    registered, daytime_manifest = limits([cycle_works], midday)
+    assert registered == [50, 50, None]
+    assert datetime.fromisoformat(daytime_manifest['validUntil']) == midday.replace(hour=18, minute=0)
+    overnight, night_manifest = limits([cycle_works], night)
+    assert overnight == [None, 50, None]
+    assert daytime_manifest['revision'] != night_manifest['revision']
+    assert limits([cycle_works | {'revision': 'changed'}], midday)[0] == [None, 50, None]
+    assert limits([cycle_works, separate_works], midday)[0] == [None, 50, None]
+    assert limits([cycle_works, separate_works | {'road': 'E8'}], midday)[0] == [50, None, None]
+    opens = midday.replace(hour=6, minute=0)
+    closes = midday.replace(hour=18, minute=0)
+    assert limits([cycle_works], opens - timedelta(seconds=1))[0][0] is None
+    assert limits([cycle_works], opens)[0][0] == 50
+    assert limits([cycle_works], closes)[0][0] is None
+    assert situations.bridge_daytime_intervals(cycle_works, datetime.fromisoformat(cycle_works['end'])) == ()
 
 
 def test_long_geometry_spends_the_budget_only_near_the_road():

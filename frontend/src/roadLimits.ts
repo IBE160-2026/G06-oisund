@@ -5,6 +5,8 @@ const WARNING_RESET_METRES = 320;
 const FIX_AGE_MS = 5_000;
 const AREA_DIRECTION_WINDOW_MS = 3_000;
 const EARTH_METRES_PER_DEGREE = 111_195.08;
+// The catalogue accepts up to 5 m of uncertainty on each NVDB elevation.
+const MIN_LEVEL_SEPARATION_M = 15;
 
 type Point = readonly [longitude: number, latitude: number];
 export type RoadRoute = readonly (readonly (readonly [latitude: number, longitude: number])[])[];
@@ -17,6 +19,9 @@ type Edge = {
   kmh: number | null;
   successors: string[];
   confirmedTransitions?: string[];
+  elevations?: number[];
+  splitStart?: true;
+  splitEnd?: true;
 };
 export type RoadManifest = {
   id: string;
@@ -32,7 +37,7 @@ export type RoadManifest = {
   path: string[];
   packages: { id: string; revision: string; edges: Edge[] }[];
 };
-type Projection = { offset: number; lateral: number; tangent: number; latitude: number; longitude: number };
+type Projection = { offset: number; lateral: number; tangent: number; latitude: number; longitude: number; elevation?: number };
 type Match = Projection & { edge: Edge };
 type RoadReason = 'waiting' | 'stale' | 'uncertain' | 'source' | 'coverage' | 'unverified';
 type AheadReason = RoadReason | 'clear' | 'branch';
@@ -54,6 +59,10 @@ function validEdge(edge: Edge, area: boolean) {
     && edge.shape.every(value => Array.isArray(value) && value.length === 2
       && finite(value[0], -180, 180) && finite(value[1], -90, 90))
     && edge.shape.some(value => value[0] !== edge.shape[0][0] || value[1] !== edge.shape[0][1])
+    && (edge.elevations === undefined || area && Array.isArray(edge.elevations) && edge.elevations.length === edge.shape.length
+      && edge.elevations.every(value => finite(value, -300, 3000)))
+    && (edge.splitStart === undefined || area && edge.splitStart === true)
+    && (edge.splitEnd === undefined || area && edge.splitEnd === true)
     && Array.isArray(edge.successors) && edge.successors.length <= (area ? 32 : 8)
     && edge.successors.every(key) && new Set(edge.successors).size === edge.successors.length
     && (!area || edge.confirmedTransitions === undefined || Array.isArray(edge.confirmedTransitions)
@@ -96,7 +105,7 @@ export function bindings(manifest: RoadManifest): Map<string, Edge> | null {
   return result;
 }
 
-function project(shape: readonly Point[], fix: Pick<PositionFix, 'latitude' | 'longitude'>, longitudeScale: number) {
+function project(shape: readonly Point[], fix: Pick<PositionFix, 'latitude' | 'longitude'>, longitudeScale: number, elevations?: readonly number[]) {
   let offset = 0;
   let nearest: Projection | null = null;
   for (let i = 1; i < shape.length; i++) {
@@ -107,9 +116,11 @@ function project(shape: readonly Point[], fix: Pick<PositionFix, 'latitude' | 'l
     if (length === 0) continue;
     const fraction = Math.max(0, Math.min(1, -(x * dx + y * dy) / length ** 2));
     const lateral = Math.hypot(x + fraction * dx, y + fraction * dy);
+    const rise = elevations ? elevations[i] - elevations[i - 1] : NaN;
     if (!nearest || lateral < nearest.lateral) nearest = {
       lateral, offset: offset + length * fraction, tangent: Math.atan2(dx, dy),
       longitude: ax + (bx - ax) * fraction, latitude: ay + (by - ay) * fraction,
+      elevation: elevations && Math.abs(rise) <= Math.max(1, length / 4) ? elevations[i - 1] + rise * fraction : undefined,
     };
     offset += length;
   }
@@ -292,11 +303,32 @@ export class RoadLimits {
     if (observed.length === 1) return observed[0];
   }
 
+  private separateLevels(candidates: Match[], confirmed: Anchor | undefined, fix: PositionFix, radius: number, direction: number | null) {
+    if (!confirmed || fixAge(confirmed.fix, fix.receivedMonoMs) > FIX_AGE_MS || direction === null) return candidates;
+    const travel = distanceMetres(confirmed.fix, fix);
+    if (travel < Math.max(3, confirmed.fix.accuracyM, fix.accuracyM)) return candidates;
+    const budget = travel + 2 * radius;
+    const connected = candidates.filter(candidate => this.coherent(confirmed, candidate, budget, radius));
+    const continuation = connected[0];
+    if (connected.length !== 1 || !continuation || continuation.edge.kmh === null || continuation.elevation === undefined) return candidates;
+    const level = continuation.elevation;
+    const nearbyNodes = new Set([continuation.edge.from, continuation.edge.to, confirmed.match.edge.from, confirmed.match.edge.to]);
+    return candidates.filter(candidate => candidate === continuation || candidate.elevation === undefined
+      || Math.abs(candidate.elevation - level) < MIN_LEVEL_SEPARATION_M
+      || nearbyNodes.has(candidate.edge.from) || nearbyNodes.has(candidate.edge.to)
+      || this.coherent({fix, match: continuation}, candidate, 3 * radius, radius));
+  }
+
   private readArea(fix: PositionFix, plausible: Match[], direction: number | null, radius: number, longitudeScale: number) {
     const mono = fix.receivedMonoMs;
-    const directed = plausible.filter(candidate => direction === null || compatibleDirection(direction, candidate.tangent));
-    const fallback = this.areaReading(directed, fix, plausible.length > 0);
     const confirmed = this.confirmedRoad;
+    const directed = this.separateLevels(plausible.filter(candidate => direction === null || compatibleDirection(direction, candidate.tangent)),
+      confirmed, fix, radius, direction);
+    const nearSplit = ({edge, offset}: Match) => edge.splitStart && offset < radius + 5
+      || edge.splitEnd && offset + radius > edge.length;
+    const uncertainFallback = directed.some(nearSplit);
+    const fallback = uncertainFallback ? unknown('uncertain') : this.areaReading(directed, fix, plausible.length > 0);
+    if (uncertainFallback) this.consensus = [];
     const prior = this.window.at(-1);
     const anchor = prior && fixAge(prior.fix, mono) <= FIX_AGE_MS ? prior
       : confirmed && fixAge(confirmed.fix, mono) <= FIX_AGE_MS ? confirmed : undefined;
@@ -337,7 +369,7 @@ export class RoadLimits {
     const inside = match.offset >= radius && match.offset + radius <= match.edge.length;
     const limit = match.edge.kmh;
     const changingLimit = confirmed && limit !== null && confirmed.match.edge.kmh !== limit;
-    if (limit === null || !inside) {
+    if (limit === null || !inside || connected.some(nearSplit)) {
       this.warningId = null;
       return changingLimit ? unknown('uncertain') : fallback;
     }
@@ -395,7 +427,7 @@ export class RoadLimits {
     for (const { edge, west, east, south, north } of this.extents) {
       if (west > fix.longitude + lonRange || east < fix.longitude - lonRange
           || south > fix.latitude + latRange || north < fix.latitude - latRange) continue;
-      const point = project(edge.shape, fix, longitudeScale);
+      const point = project(edge.shape, fix, longitudeScale, edge.elevations);
       if (!point || point.lateral > radius) continue;
       const candidate = {...point, edge, offset: point.offset * edge.length / point.length};
       plausible.push(candidate);

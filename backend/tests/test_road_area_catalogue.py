@@ -161,24 +161,74 @@ def test_pilot_chooses_a_coherent_publication_and_connects_area_edges(clocked_ar
             conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', (revisions,))
 
 
-def test_daily_refresh_requires_the_current_box(clocked_area):
-    from app.road_area_catalogue import AREAS, BOX, current_day_ready
+def test_daily_refresh_requires_the_current_box_and_package_format(clocked_area):
+    from app.road_area_catalogue import AREAS, BOX, PACKAGE_FORMAT, current_day_ready
 
     _, now = clocked_area
     day = now.astimezone(OSLO).date()
-    before, after = (uuid4().hex * 2 for _ in range(2))
+    wrong_box, legacy, current, later = (uuid4().hex * 2 for _ in range(4))
     manifests = {area: {'id': area, 'registeredFixed': True} for area in AREAS}
     try:
         previous = [18.70, 69.54, 19.14, 69.77]
         observed = now - timedelta(minutes=2)
-        publish(day, observed, observed, {'sha256': before, 'revision': before, 'box': previous}, manifests)
+        publish(day, observed, observed, {'sha256': wrong_box, 'revision': wrong_box, 'box': previous,
+                                         'package_format': PACKAGE_FORMAT}, manifests)
         assert not current_day_ready(now)
         observed += timedelta(minutes=1)
-        publish(day, observed, observed, {'sha256': after, 'revision': after, 'box': BOX}, manifests)
+        old_source = {'sha256': legacy, 'revision': legacy, 'box': BOX, 'review': None}
+        publish(day, observed, observed, old_source, manifests)
+        assert not current_day_ready(now)
+        new_source = {**old_source, 'revision': current, 'package_format': PACKAGE_FORMAT}
+        with pytest.raises(ValueError, match='Conflicting'):
+            publish(day, observed, observed, new_source | {'sha256': current}, manifests)
+        publish(day, observed, observed, new_source, manifests)
         assert current_day_ready(now)
+        with pytest.raises(ValueError, match='Conflicting'):
+            publish(day, observed, observed, old_source, manifests)
+        observed += timedelta(seconds=10)
+        publish(day, observed, observed, old_source | {'revision': later}, manifests)
+        assert not current_day_ready(now)
     finally:
         with database() as conn:
-            conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', ([before, after],))
+            conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', ([wrong_box, legacy, current, later],))
+
+
+def test_generated_split_reaches_authenticated_pilot_with_directed_transitions(clocked_area, users, monkeypatch):
+    from app import road_area_api, road_area_catalogue as catalogue
+    from app.road_area_evidence import edges
+    from test_road_area_evidence import road, span
+
+    client, now = clocked_area
+    observed = now - timedelta(minutes=1)
+    day = now.astimezone(OSLO).date()
+    row = road('split', 1, 'a', 'b', ['1', '2'], lengde=200,
+               geometri={'srid': 4326, 'kvalitet': {'nøyaktighet': 20},
+                         'wkt': 'LINESTRING Z (69.681 18.924 10, 69.683 18.924 20)'})
+    graph, _ = edges([row], {1: [span(50, end=.5), span(30, start=.5)]}, {}, catalogue.BOX, day)
+    monkeypatch.setattr(catalogue, 'read_source', lambda *args, **kw: (day, observed, observed, graph, []))
+    monkeypatch.setattr(road_area_api, 'relevant_situations', lambda *_: ([], now + timedelta(minutes=3), None))
+    prepared = catalogue.prepare_bytes(uuid4().bytes, b'', now=now)
+    revision = prepared[3]['revision']
+    try:
+        publish(*prepared)
+        assert login(client, users).status_code == 200
+        response = client.get('/road-areas/pilot').json()
+        manifest = response['manifest']
+        assert response['confirmed'] == 4
+        by_id = {edge['id']: edge for edge in manifest['packages'][0]['edges']}
+        for direction, arrival, onward, before, after, z in (
+                ('med', 1, 2, 50, 30, [10, 15]), ('mot', 2, 1, 30, 50, [20, 15])):
+            origin = by_id[f'split-part-{arrival}-{direction}']
+            target = by_id[f'split-part-{onward}-{direction}']
+            assert (origin['kmh'], target['kmh']) == (before, after)
+            assert origin['confirmedTransitions'] == origin['successors'] == [target['id']]
+            assert origin['splitEnd'] and target['splitStart']
+            assert origin['elevations'] == pytest.approx(z)
+            assert origin['shape'][-1] == target['shape'][0]
+        assert client.get('/road-areas/pilot/revision').json()['revision'] == manifest['revision']
+    finally:
+        with database() as conn:
+            conn.execute('DELETE FROM public_road_area_versions WHERE revision=%s', (revision,))
 
 
 def test_only_exact_direction_and_reviewed_limit_is_published():

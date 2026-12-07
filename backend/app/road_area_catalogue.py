@@ -29,6 +29,7 @@ MAX_AREA_VERTICES = 350_000
 ROAD_AREA_KEEP_VERSIONS = 2
 ROAD_AREA_PRUNE_BATCH = 128
 FIXED_LIMIT_MAX_AGE = timedelta(hours=26)
+PACKAGE_FORMAT = 'directed-elevation-splits-v1'
 
 
 def read_bounded(path, limit):
@@ -102,7 +103,7 @@ def read_series(archive, pages, kind, day):
     raise ValueError(f'Incomplete NVDB series for {kind}')
 
 
-def read_source(raw, now):
+def read_source(raw, now, *, legacy_ids=()):
     with ZipFile(BytesIO(raw)) as archive:
         inventory = archive.infolist()
         names = {entry.filename for entry in inventory}
@@ -129,7 +130,7 @@ def read_source(raw, now):
         if sum(len([p for p in pages if p['file'].startswith(kind + '-')]) for kind in series) != len(pages):
             raise ValueError('Unexpected source receipt member')
         graph, _ = edges(series['network'], by_sequence(series['105'], 105), by_sequence(series['721'], 721),
-                         BOX, day, direction_index=by_sequence(series['977'], 977))
+                         BOX, day, direction_index=by_sequence(series['977'], 977), legacy_ids=legacy_ids)
     return day, observations[0], observations[-1], graph, pages
 
 
@@ -239,16 +240,19 @@ def prepare_bytes(raw, review_bytes, *, now=None):
     if review_bytes and not isinstance(review, dict):
         raise ValueError('A road review must be a JSON object')
     digest = sha256(raw).hexdigest()
-    day, observed, last_observation, graph, pages = read_source(raw, now)
+    limits = (review or {}).get('limits')
+    legacy_ids = set(limits) if isinstance(limits, dict) else set()
+    day, observed, last_observation, graph, pages = read_source(raw, now, legacy_ids=legacy_ids)
     start_day = datetime.combine(day, time(), OSLO).astimezone(UTC)
     next_day = datetime.combine(day + timedelta(days=1), time(), OSLO).astimezone(UTC)
     checked, until, values, changes = approved_limits(review, digest, day, last_observation, next_day, now, graph)
     if until <= start_day:
         raise ValueError('Road review must cover part of the effective Oslo date')
-    revision = sha256(digest.encode() + review_bytes).hexdigest()
+    revision = sha256(PACKAGE_FORMAT.encode() + digest.encode() + review_bytes).hexdigest()
     source = {'sha256': digest, 'revision': revision, 'date': day.isoformat(), 'box': BOX,
-              'pages': pages, 'review': review}
+              'pages': pages, 'review': review, 'package_format': PACKAGE_FORMAT}
     registered = registered_limits(graph)
+    indexed = {edge['id']: edge for edge in graph}
     midnight_oslo = next_day.astimezone(OSLO)
     if review is None:
         until = max(until, min(midnight_oslo + timedelta(hours=2), observed + FIXED_LIMIT_MAX_AGE))
@@ -268,13 +272,26 @@ def prepare_bytes(raw, review_bytes, *, now=None):
             item = {'id': edge['id'], 'from': str(edge['from']), 'to': str(edge['to']),
                     'length': edge['length'], 'shape': shape, 'kmh': values.get(edge['id']),
                     'successors': edge['successors'], 'roadReference': edge['road_reference']}
+            if 'elevations' in edge:
+                item['elevations'] = edge['elevations']
+            for boundary in ('splitStart', 'splitEnd'):
+                if edge.get(boundary):
+                    item[boundary] = True
             if edge['id'] in registered:
                 item['registeredKmh'] = registered[edge['id']]
                 if until > next_day and crosses_source_boundary(edge, midnight_oslo):
                     item['registeredUntil'] = next_day.isoformat()
                     boundaries.add(next_day.isoformat())
-            if edge['id'] in changes:
-                item['confirmedTransitions'] = changes[edge['id']]
+            transitions = changes.get(edge['id'], [])
+            if edge.get('splitEnd') and edge['id'] in registered and edge['id'] not in values:
+                transitions = sorted(set(transitions) | {
+                    successor for successor in edge['successors']
+                    if successor in registered and successor not in values and indexed[successor].get('splitStart')
+                    and indexed[successor]['reference'] == edge['reference']
+                    and registered[successor] != registered[edge['id']]
+                })
+            if transitions:
+                item['confirmedTransitions'] = transitions
             decision = review['limits'].get(edge['id']) if review else None
             if decision and decision['basis'] == 'temporary':
                 restriction = decision['restriction']
@@ -308,10 +325,14 @@ def publish(day, observed, checked, source, areas):
             row = conn.execute(
                 '''INSERT INTO public_road_area_versions VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (effective_date, area_id, observed_at, checked_at) DO UPDATE
-                       SET source = EXCLUDED.source, manifest = EXCLUDED.manifest
+                       SET source = EXCLUDED.source, manifest = EXCLUDED.manifest, revision = EXCLUDED.revision
                        WHERE public_road_area_versions.revision = EXCLUDED.revision
+                          OR (EXCLUDED.source->>'package_format' = %s
+                              AND public_road_area_versions.source->>'package_format' IS NULL
+                              AND public_road_area_versions.source->>'sha256' = EXCLUDED.source->>'sha256'
+                              AND public_road_area_versions.source->'review' IS NOT DISTINCT FROM EXCLUDED.source->'review')
                    RETURNING revision''',
-                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest)),
+                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest), PACKAGE_FORMAT),
             ).fetchone()
             if row is None:
                 raise ValueError(f'Conflicting public road archive or review for {day} / {area}')
@@ -325,13 +346,16 @@ def current_day_ready(now):
     day = local.date()
     midnight = datetime.combine(day, time(), OSLO)
     with database() as conn:
-        row = conn.execute("""SELECT 1 FROM public_road_area_versions
+        row = conn.execute("""SELECT bool_and(COALESCE(manifest ? 'registeredFixed'
+                                                    AND source->'box' = %s
+                                                    AND source->>'package_format' = %s, false)) AS ready
+                               FROM public_road_area_versions
                                WHERE effective_date=%s AND observed_at >= %s AND observed_at <= %s
-                                 AND manifest ? 'registeredFixed' AND area_id=ANY(%s)
-                                 AND source->'box' = %s
+                                 AND area_id=ANY(%s)
                                GROUP BY revision, observed_at, checked_at HAVING count(*)=%s
-                               LIMIT 1""", (day, midnight, now, list(AREAS), Jsonb(BOX), len(AREAS))).fetchone()
-    return row is not None
+                               ORDER BY observed_at DESC, checked_at DESC LIMIT 1""",
+                           (Jsonb(BOX), PACKAGE_FORMAT, day, midnight, now, list(AREAS), len(AREAS))).fetchone()
+    return row is not None and row['ready']
 
 
 def prune_versions(conn, now, *, batch=ROAD_AREA_PRUNE_BATCH):

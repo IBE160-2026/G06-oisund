@@ -323,6 +323,71 @@ test('continuity crosses short directed links with the same validated limit', ()
   assert.deepEqual(engine.receive(fix(287, 3000)).current, {kmh: 50});
 });
 
+test('directed travel on a surface road excludes only demonstrably separated tunnel candidates', () => {
+  const surface = {...a, kmh: 30, elevations: [30, 30]};
+  const tunnel = {...edge('tunnel', 'T0', 'T1', 220, 420, null, []),
+    shape: [metres(220, 7), metres(420, 7)], elevations: [-8, -8]};
+  const engine = new RoadLimits(fieldArea([surface, b, c, tunnel]));
+  assert.deepEqual(path(engine, [145, 160, 175]).current, {kmh: 30});
+  for (const [index, east] of [220, 233, 246].entries()) {
+    assert.deepEqual(engine.receive(fix(east, 3000 + index * 1000, 5)).current, {kmh: 30});
+  }
+  engine.receive(fix(246, 9000, 5));
+  assert.equal('kmh' in engine.receive(fix(246, 10000, 5)).current, false);
+  assert.deepEqual(engine.read(16000, epoch + 16000).current, {reason: 'stale'});
+  const cold = new RoadLimits(fieldArea([surface, b, c, tunnel]));
+  assert.equal('kmh' in path(cold, [240, 255, 270]).current, false);
+
+  for (const competitor of [{...tunnel, elevations: [24, 24]}, {...tunnel, elevations: undefined}]) {
+    const uncertain = new RoadLimits(fieldArea([surface, b, c, competitor]));
+    assert.deepEqual(path(uncertain, [145, 160, 175]).current, {kmh: 30});
+    uncertain.receive(fix(220, 3000, 5));
+    assert.equal('kmh' in uncertain.receive(fix(235, 4000, 5)).current, false);
+  }
+  assert.equal(bindings(fieldArea([{...surface, elevations: [30]}])), null);
+  assert.equal(bindings(fieldArea([{...surface, elevations: [30, 5000]}])), null);
+});
+
+test('a feasible portal connection keeps the competing road in the vote', () => {
+  const entrance = {...a, kmh: 30, elevations: [30, 30], successors: ['B', 'tunnel']};
+  const tunnel = {...b, id: 'tunnel', to: 'T1', kmh: null, elevations: [22, 22], successors: [],
+    shape: [metres(420, 7), metres(620, 7)]};
+  const surface = {...b, kmh: 30, elevations: [30, 30]};
+  const engine = new RoadLimits(fieldArea([entrance, surface, c, tunnel]));
+  assert.deepEqual(path(engine, [365, 380, 395]).current, {kmh: 30});
+  assert.equal('kmh' in engine.receive(fix(432, 3000, 5)).current, false);
+});
+
+test('an exact in-link split warns inside 300 m and withholds unqualified new or cold boundary readings', () => {
+  const original = {...a, splitEnd: true as const, confirmedTransitions: ['B']};
+  const changed = {...b, splitStart: true as const};
+  const engine = new RoadLimits(fieldArea([original, changed, c]));
+  assert.deepEqual(path(engine, [150, 165, 180]).next, {id: 'N1:A:B', kmh: 30, metres: 240});
+  for (const [index, east] of [230, 280, 330, 380, 410, 425, 430].entries()) engine.receive(fix(east, 3000 + index * 1000));
+  assert.equal('kmh' in engine.read(9000, epoch + 9000).current, false);
+  assert.deepEqual(path(engine, [440, 455, 470], 10000).current, {kmh: 30});
+  assert.equal('kmh' in path(new RoadLimits(fieldArea([original, changed, c])), [431, 431, 431]).current, false);
+});
+
+test('a short part can warn from the preceding same-limit link and cannot qualify the new limit early', () => {
+  const upstream = edge('upstream', 'a', 'b', 0, 300, 50, ['short']);
+  const short = {...edge('short', 'b', 'c', 300, 314, 50, ['new']), splitEnd: true as const,
+    confirmedTransitions: ['new']};
+  const next = {...edge('new', 'c', 'd', 314, 600, 60, []), splitStart: true as const};
+  const engine = new RoadLimits(fieldArea([upstream, short, next]));
+  assert.deepEqual(path(engine, [210, 225, 240]).next, {id: 'c:short:new', kmh: 60, metres: 70});
+  assert.notEqual(path(engine, [284, 299, 306, 320], 3000).current.kmh, 60);
+  assert.deepEqual(path(engine, [337, 352, 367], 7000).current, {kmh: 60});
+});
+
+test('a split on a weaker disconnected road does not veto established travel', () => {
+  const parallel = {...edge('parallel', 'p', 'q', 220, 520, 30, []), splitStart: true as const,
+    shape: [metres(220, 7), metres(520, 7)]};
+  const engine = new RoadLimits(fieldArea([a, b, c, parallel]));
+  assert.deepEqual(path(engine, [165, 180, 195]).current, {kmh: 50});
+  assert.deepEqual(engine.receive(fix(223, 3000)).current, {kmh: 50});
+});
+
 test('a dated passenger leg corroborates a directed road only while recent travel fits', () => {
   const branch = {...a, id: 'branch', from: 'junction', to: 'north', shape: [metres(0, 7), metres(420, 7)], kmh: 30, successors: []};
   const engine = new RoadLimits(fieldArea([a, b, c, branch]));
