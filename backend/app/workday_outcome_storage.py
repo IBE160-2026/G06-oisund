@@ -23,7 +23,7 @@ def read(request, identifier, recap=False):
         plan = workday_storage.owned(conn, owner, identifier, request)
         result = current(conn, plan)
         if recap:
-            result = {'plan': workday_storage.presentation(plan), 'lifecycle': workday_lifecycle_storage.current(conn, plan),
+            result = {'plan': workday_storage.presentation(conn, plan), 'lifecycle': workday_lifecycle_storage.current(conn, plan),
                       'outcomes': result, 'bus': workday_bus_storage.current(conn, plan)}
         auth.session(conn, request)
         workday_storage.owned(conn, owner, identifier, request)

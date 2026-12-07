@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { positionSourceMessage, usePositionAssistance } from './PositionAssistance';
 import { privateNow } from './privateClock';
 import type { PositionReason } from './positionSource';
-import { bindings, RoadLimits, type RoadManifest, type RoadReading } from './roadLimits';
+import { bindings, RoadLimits, type RoadManifest, type RoadReading, type RoadRoute } from './roadLimits';
 
 type Props = { workdayId: string; activityId: string; request: (path: string) => Promise<unknown> };
 type RoadProblem = 'route-unqualified' | 'road-unqualified' | 'unavailable';
@@ -40,13 +40,15 @@ type ActiveProps = {
   loadRoad: () => Promise<RoadResponse>;
   checkRevision?: () => Promise<RoadRevision | null>;
   driving?: boolean;
+  route?: RoadRoute;
 };
 
-export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: ActiveProps) {
+export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false, route }: ActiveProps) {
   const access = usePositionAssistance();
   const source = access?.source;
   const pending = useRef<symbol | null>(null);
   const matcher = useRef<RoadLimits | null>(null);
+  const guidance = useRef(route);
   const roadOn = useRef(false);
   const [active, setActive] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -55,6 +57,12 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
   const [confirmed, setConfirmed] = useState<number>();
   const [sourceIssue, setSourceIssue] = useState<RoadSourceIssue>();
   const [reading, setReading] = useState(EMPTY);
+  useLayoutEffect(() => {
+    guidance.current = route;
+    if (matcher.current) {
+      setReading(matcher.current.setRoute(route));
+    }
+  }, [route]);
   useLayoutEffect(() => {
     if (!source) return;
     let wasActive = false;
@@ -125,6 +133,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
         if (!running || !roadOn.current || matcher.current) return;
         if (response.status === 'qualified') {
           const next = new RoadLimits(response.manifest);
+          next.setRoute(guidance.current);
           if (!current.matchesRevision(response.manifest.revision) && next.isFresh(privateNow())) {
             matcher.current = next;
             setConfirmed(response.confirmed);
@@ -162,6 +171,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false }: A
       if (!isPending()) return;
       if (response.status !== 'qualified') { setProblem(response.status); return; }
       const limits = new RoadLimits(response.manifest);
+      limits.setRoute(guidance.current);
       if (!limits.isFresh(privateNow())) { setProblem('expired'); return; }
       matcher.current = limits;
       setConfirmed(response.confirmed);

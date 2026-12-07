@@ -13,7 +13,7 @@ import { PrivateDrivingAnchor } from './PrivateDrivingAnchor';
 import { referenceDestination, useFrozenRouteReferences } from './PrivateRouteReference';
 import type { PositionAnchorContinuity, SavedStopAnchor } from './positionAnchorClient';
 import { readDrivingTrip, selectDrivingTrip, type DrivingTripSelection } from './drivingResume';
-import { useDrivingStops, type DrivingStopState } from './drivingStops';
+import { drivingRoadRoute, useDrivingStops, type DrivingStopState } from './drivingStops';
 import type { StopCall } from './stopProgression';
 import './driving.css';
 
@@ -247,6 +247,7 @@ export function PrivateDriving(props: Props) {
   const noticeActivity = activeId ?? period.rows[0]?.id ?? period.next?.id;
   const {entries, offline} = useDriverNotices(plan.id, noticeActivity, request);
   const view = (last?.activity === activeId ? last?.view : null) ?? emptyStops;
+  const route = useMemo(() => passenger ? drivingRoadRoute(view.calls) : undefined, [passenger, view.calls]);
   const changed = useMemo(() => (view: DrivingStopState) => { if (activeId) setLast({activity:activeId,view}); }, [activeId]);
   const region = passenger ? positionStatus(view) : null;
   const lastStop = view.calls.at(-1);
@@ -287,7 +288,7 @@ export function PrivateDriving(props: Props) {
               && <p className="driving-ready-status">Klar ved stoppet · planlagt avgang {drivingTime(activity?.start ?? null)}</p>}</div>
         </div>
         <div className="driving-trip-meta">{passenger ? <><span>Tur {activity?.trip ?? 'ukjent'}</span><span>Passasjertur</span></> : null}</div>
-        <div className="driver-speed-area"><ActiveRoadLimits {...road} driving/><DrivingSpeed/></div>
+        <div className="driver-speed-area"><ActiveRoadLimits {...road} driving route={route}/><DrivingSpeed/></div>
       </div>
       {selectionError && <p role="status">Turstatus kunne ikke hentes. <button type="button" onClick={() => setRetrySelection(value => value + 1)}>Hent turstatus på nytt</button></p>}
       {selection === undefined ? <p>Henter lagret turstatus …</p>

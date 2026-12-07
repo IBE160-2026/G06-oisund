@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDrivingFullscreen } from './useDrivingFullscreen';
 import { readDrivingResume } from './drivingResume';
@@ -6,7 +6,7 @@ import { PositionAssistance, DrivingSpeed, DrivingDeviceStatus, DrivingFullscree
 import { ActiveRoadLimits } from './PrivateRoadLimits';
 import { usePilotRoad } from './PrivateRoadArea';
 import { positionStatus, Stops, useDriverNotices } from './PrivateDriving';
-import { useStopTracking } from './drivingStops';
+import { drivingRoadRoute, useStopTracking } from './drivingStops';
 import { drivingClock } from './drivingPeriods';
 import { privateNow } from './privateClock';
 import { validStopPaths, type StopCall } from './stopProgression';
@@ -94,6 +94,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
     } finally { busy.current = false; setSaving(false); }
   }
   const start = trip.position_confirmed !== false ? trip.calls.find(call => call.position === trip.position) : undefined;
+  const route = useMemo(() => drivingRoadRoute(trip.calls), [trip.calls]);
   const view = useStopTracking(trip.calls, start && {
     occurrenceId: start.occurrence_id, basis: 'gps', evidenceAt: Date.parse(trip.progress_at),
   }, (_, call) => {
@@ -107,7 +108,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
     <div className="driving-orientation">
       <div className="driving-route"><span className="driving-line" aria-label={'Linje ' + trip.line_code}>{trip.line_code}</span>
         <div><h1 ref={heading} tabIndex={-1}>{trip.headsign || trip.calls.at(-1)?.name}</h1><p>{direction(trip.direction)}</p></div></div>
-      <div className="driver-speed-area"><ActiveRoadLimits {...road} driving/><DrivingSpeed/></div>
+      <div className="driver-speed-area"><ActiveRoadLimits {...road} driving route={route}/><DrivingSpeed/></div>
     </div>
     <Stops state={view} notices={entries}/>
     <footer className="driving-footer"><div>
@@ -121,7 +122,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
   </>;
 }
 
-export function PrivateTestTrip({request, mutation, enabled, suspended}: {request: Request; mutation: Mutation; enabled: boolean; suspended: boolean}) {
+export function PrivateTestTrip({request, mutation, enabled, suspended, openingChanged}: {request: Request; mutation: Mutation; enabled: boolean; suspended: boolean; openingChanged: (opening: boolean) => void}) {
   const access = useRef({request, mutation});
   access.current = {request, mutation};
   const [trip, setTrip] = useState<Trip | null>(null);
@@ -141,14 +142,22 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
   const [position, setPosition] = useState(0);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [retryRestore, setRetryRestore] = useState(0);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [paused, setPaused] = useState(() => {
+    try { return sessionStorage.getItem('bussassistent.test-driving-paused') === '1'; } catch { return false; }
+  });
   const ongoing = useRef(false);
   const pending = useRef<{key: string; id: string} | null>(null);
   const fullscreen = useDrivingFullscreen();
   const closeDriving = () => {
     active.current++;
+    setPaused(true);
     try { sessionStorage.setItem('bussassistent.test-driving-paused', '1'); } catch {}
     fullscreen.leave();
     setDriving(false);
+    if (!accessReady) setRetryRestore(value => value + 1);
+    else openingChanged(false);
   };
   const active = useRef(0);
   useEffect(() => {
@@ -159,30 +168,47 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
     }
     const version = ++active.current;
     const request = access.current.request;
-    void Promise.all([
-      request('/test-trip'),
-      request('/driving-resume').then(readDrivingResume).catch(() => null),
-    ]).then(([value, shift]) => {
-      if (version === active.current) {
-        const current = readTrip(value);
+    let timer: number | undefined;
+    const delays = [750, 1500, 3000];
+    let attempts = 0;
+    setRestoreFailed(false);
+    const restore = async () => {
+      try {
+        const shift = readDrivingResume(await request('/driving-resume'));
+        if (version !== active.current) return;
+        if (shift.workday_id) {
+          setDriving(false);
+          setAccessReady(true);
+          openingChanged(false);
+          return;
+        }
+        const current = readTrip(await request('/test-trip'));
+        if (version !== active.current) return;
         setTrip(current);
-        let paused = false;
-        try { paused = sessionStorage.getItem('bussassistent.test-driving-paused') === '1'; } catch {}
-        const resume = !!current && !paused && shift?.workday_id === null;
+        const resume = !!current && !paused;
         setDriving(resume);
+        openingChanged(resume);
         if (resume) fullscreen.restore();
         setAccessReady(true);
         if (!current) { setDriving(false); fullscreen.leave(); }
+      } catch (error: any) {
+        if (version !== active.current) return;
+        if ([404, 410].includes(error?.status)) {
+          setTrip(null);
+          setDriving(false);
+          setAccessReady(true);
+          openingChanged(false);
+          return;
+        }
+        setAccessReady(false);
+        const delay = delays[attempts++];
+        if (delay === undefined) setRestoreFailed(true);
+        else timer = window.setTimeout(() => void restore(), delay);
       }
-    }).catch(() => {
-      if (version === active.current) {
-        setDriving(false);
-        fullscreen.leave();
-        setMessage('Testturen kunne ikke kontrolleres. Åpne Dagen din igjen for å prøve på nytt.');
-      }
-    });
-    return () => { active.current++; };
-  }, [enabled, suspended, fullscreen.leave, fullscreen.restore]);
+    };
+    void restore();
+    return () => { active.current++; window.clearTimeout(timer); };
+  }, [enabled, suspended, fullscreen.leave, fullscreen.restore, retryRestore]);
 
   useEffect(() => {
     if (!enabled || suspended || !open || trip) return;
@@ -217,8 +243,10 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
       if (running?.id !== id) throw Error();
       active.current++;
       pending.current = null;
+      setPaused(false);
       try { sessionStorage.removeItem('bussassistent.test-driving-paused'); } catch {}
       setTrip(running); setDriving(true); setOpen(false);
+      openingChanged(true);
     } catch {
       fullscreen.leave();
       setMessage('Testturen kunne ikke bekreftes. Prøv samme valg igjen.');
@@ -241,25 +269,29 @@ export function PrivateTestTrip({request, mutation, enabled, suspended}: {reques
     finally { ongoing.current = false; setBusy(false); }
   }
 
-  if (!enabled) return null;
-  if (driving && (suspended || !accessReady)) return createPortal(
+  if (!enabled || suspended) return null;
+  if (driving && !accessReady) return createPortal(
     <main className="driving-view" aria-label="Gjenopptar testtur"><div>
-      <p role="status">Kontrollerer tilgang og gjenopptar testturen …</p>
+      <p role="status">{restoreFailed ? 'Testturen kunne ikke kontrolleres.' : 'Kontrollerer tilgang og gjenopptar testturen …'}</p>
+      {restoreFailed && <button type="button" onClick={() => setRetryRestore(value => value + 1)}>Kontroller testturen igjen</button>}
       <button type="button" onClick={closeDriving}>Til Dagen din</button>
     </div></main>,
     document.body);
-  if (suspended) return null;
   return <section className="day-test-trip" aria-label={title}>
     {driving && trip && accessReady && <TestDriving key={trip.id + trip.progress_at} trip={trip} request={request}
       mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
       synchronized={next => setTrip(current => current?.id === next.id ? next : current)}/>}
-    {!accessReady && <p role="status">Gjenopptar kjøring …</p>}
+    {!accessReady && <p role="status">{restoreFailed ? 'Testturen kunne ikke kontrolleres.' : 'Gjenopptar kjøring …'}</p>}
+    {restoreFailed && !accessReady && <button type="button" onClick={() => setRetryRestore(value => value + 1)}>Kontroller testturen igjen</button>}
+    {restoreFailed && !accessReady && <button type="button" onClick={() => openingChanged(false)}>Åpne arbeidsrommet</button>}
     {accessReady && (trip ? <section hidden={driving} aria-label="Aktiv testtur">
       <h2>Dagen din</h2><p>{title} · linje {trip.line_code} · {trip.headsign}</p>
       <div className="controls">
         <button type="button" disabled={busy} onClick={() => {
+          setPaused(false);
           try { sessionStorage.removeItem('bussassistent.test-driving-paused'); } catch {}
           fullscreen.enter(); setDriving(true);
+          openingChanged(true);
         }}>Gjenoppta testtur</button>
         <button type="button" disabled={busy} onClick={() => void finish()}>Avslutt testtur</button>
       </div>

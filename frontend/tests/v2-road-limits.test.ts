@@ -271,3 +271,93 @@ test('registered fixed areas have a bounded midnight fallback without extending 
   assert.deepEqual(path(new RoadLimits({ ...area, registeredFixed: false }), [145, 160, 175]).current, {reason: 'source'});
   assert.equal(new RoadLimits(area).isFresh(epoch + 10_000), false);
 });
+
+const fieldArea = (edges: Edge[]): RoadManifest => ({
+  ...snapshot(edges, []), profile: 'NVDB-AREA-1', validFrom: new Date(epoch - 30_000).toISOString(),
+});
+
+test('a confirmed directed road survives a weaker parallel link and an isolated closer fix', () => {
+  const parallel = {...edge('P', 'P0', 'P1', 220, 420, 30, []), shape: [metres(220, 7), metres(420, 7)]};
+  const engine = new RoadLimits(fieldArea([a, b, c, parallel]));
+  assert.deepEqual(path(engine, [145, 160, 175]).current, {kmh: 50});
+  assert.deepEqual(path(engine, [190, 205, 220, 235], 3000).current, {kmh: 50});
+  assert.deepEqual(engine.receive(fix(250, 7000, 5)).current, {kmh: 50});
+  assert.deepEqual(engine.receive(fix(265, 8000, 6)).current, {reason: 'uncertain'});
+  assert.deepEqual(engine.read(13001, epoch + 13001), {current: {reason: 'stale'}, next: {reason: 'stale'}});
+});
+
+test('fresh travel follows a directed exit and takes its validated limit after the boundary', () => {
+  const approach = {...a, successors: ['B', 'exit'], confirmedTransitions: ['B']};
+  const exit = {...b, id: 'exit', to: 'N4', successors: [], kmh: 40,
+    shape: [metres(420), metres(420, 200)]};
+  const engine = new RoadLimits(fieldArea([approach, b, c, exit]));
+  assert.deepEqual(path(engine, [365, 380, 395]).next, {reason: 'branch'});
+  assert.deepEqual(engine.receive(fix(420, 3000)), {current: {reason: 'uncertain'}, next: {reason: 'uncertain'}});
+  engine.receive(fix(420, 4000, 10));
+  engine.receive(fix(420, 5000, 22));
+  assert.equal('kmh' in engine.receive(fix(420, 6000, 34)).current, false);
+  assert.deepEqual(engine.receive(fix(420, 7000, 46)).current, {kmh: 40});
+});
+
+test('three fixes just inside a changed limit cannot bypass the boundary margin', () => {
+  const engine = new RoadLimits({...fieldArea([a, b, c]), uncertaintyM: 1});
+  const tight = (east: number, time: number) => fix(east, time, 0, {accuracyM: 1});
+  for (const [index, east] of [380, 390, 400].entries()) engine.receive(tight(east, index * 1000));
+  assert.deepEqual(engine.read(2000, epoch + 2000).current, {kmh: 50});
+  for (const time of [3000, 4000, 5000]) {
+    const reading = engine.receive(tight(423, time));
+    assert.equal('kmh' in reading.current, false);
+    assert.equal('kmh' in reading.next, false);
+  }
+  for (const [index, east] of [430, 445, 460].entries()) engine.receive(tight(east, 6000 + index * 1000));
+  assert.deepEqual(engine.read(8000, epoch + 8000).current, {kmh: 30});
+});
+
+test('continuity crosses short directed links with the same validated limit', () => {
+  const first = edge('first', 'N0', 'N1', 0, 260, 50, ['link']);
+  const link = edge('link', 'N1', 'N2', 260, 268, 50, ['last']);
+  const last = edge('last', 'N2', 'N3', 268, 520, 50, []);
+  const parallel = {...edge('parallel', 'P0', 'P1', 275, 520, 30, []), shape: [metres(275, 6), metres(520, 6)]};
+  const engine = new RoadLimits(fieldArea([first, link, last, parallel]));
+  assert.deepEqual(path(engine, [200, 220, 245]).current, {kmh: 50});
+  assert.deepEqual(engine.receive(fix(287, 3000)).current, {kmh: 50});
+});
+
+test('a dated passenger leg corroborates a directed road only while recent travel fits', () => {
+  const branch = {...a, id: 'branch', from: 'junction', to: 'north', shape: [metres(0, 7), metres(420, 7)], kmh: 30, successors: []};
+  const engine = new RoadLimits(fieldArea([a, b, c, branch]));
+  assert.deepEqual(path(engine, [95, 110, 125]).current, {reason: 'uncertain'});
+  engine.setRoute([[[0, 0], [0, metres(420)[0]]]]);
+  assert.deepEqual(path(engine, [140, 155, 170], 3000).current, {kmh: 50});
+  assert.equal('kmh' in engine.receive(fix(185, 6000, 13)).current, false);
+  engine.receive(fix(200, 7000, 13));
+  engine.receive(fix(215, 8000, 13));
+  assert.deepEqual(engine.receive(fix(230, 9000, 13)).current, {kmh: 30});
+  engine.reset();
+  for (const [index, east] of [230, 245, 260].entries()) {
+    assert.equal('kmh' in engine.receive(fix(east, 10000 + index * 1000, 7)).current, false);
+  }
+  engine.setRoute();
+  assert.deepEqual(path(engine, [275, 290, 305], 13000).current, {reason: 'uncertain'});
+});
+
+test('route corroboration follows shared endpoints, never gaps or an incompatible heading', () => {
+  const parallel = {...a, id: 'parallel-leg', from: 'P0', to: 'P1', shape: [metres(0, 7), metres(420, 7)], kmh: 30, successors: []};
+  const point = (east: number) => [0, metres(east)[0]] as const;
+  const contiguous = [[point(0), point(210)], [point(210), point(420)]];
+  const gaps = [[point(0), point(202)], [point(218), point(420)]];
+  for (const [legs, expected] of [[contiguous, {kmh: 50}], [gaps, {reason: 'uncertain'}]] as const) {
+    const engine = new RoadLimits(fieldArea([a, b, c, parallel]));
+    engine.setRoute(legs);
+    assert.deepEqual(path(engine, [195, 210, 225]).current, expected);
+  }
+  const reverse = {...a, id: 'reverse', from: a.to, to: a.from, shape: [...a.shape].reverse(), kmh: 30, successors: []};
+  const wrongWay = new RoadLimits(fieldArea([a, b, c, reverse]));
+  wrongWay.setRoute(contiguous);
+  assert.equal('kmh' in path(wrongWay, [140, 182, 170]).current, false);
+
+  const gps = new RoadLimits(fieldArea([a, b, c]));
+  const known = path(gps, [140, 155, 170]);
+  gps.setRoute(contiguous);
+  assert.deepEqual(gps.read(2000, epoch + 2000), known);
+});

@@ -296,6 +296,66 @@ const datedCalls = (code: string, rows: typeof X32 | typeof X43): StopCall[] =>
     coordinates: point(latitude, longitude), coordinate_issue: null, arrival: null, departure: null,
   }));
 
+test('dated X43 requalifies the Planetariet approach after a detour without recording an arrival', () => {
+  const calls = datedCalls('X43', X43).map(call => ({...call, path_from_previous: X43_INBOUND_PATHS[call.name!]}));
+  const target = calls.find(call => call.name === 'UiT/Planetariet')!;
+  const from = calls[calls.indexOf(target) - 1];
+  const lastArrival = calls[calls.indexOf(from) - 1];
+  const path = target.path_from_previous;
+  const legs = path.slice(1).map(([latitude, longitude], index) => {
+    const [fromLat, fromLon] = path[index];
+    return {fromLat, fromLon, latitude, longitude, length: distanceMetres({latitude, longitude}, {latitude: fromLat, longitude: fromLon})};
+  });
+  const leg = legs.reduce((longest, candidate) => candidate.length > longest.length ? candidate : longest);
+  const sample = (ms: number, part: number) => fix(ms,
+    leg.fromLat + part * (leg.latitude - leg.fromLat), leg.fromLon + part * (leg.longitude - leg.fromLon), {accuracyM: 1});
+  const first = sample(4000, .35);
+  const recovery = new StopRecovery();
+  assert.equal(recovery.locate(calls, lastArrival.position, {...first, acquiredAt: base, latitude: first.latitude + .005}), undefined);
+  assert.equal(recovery.locate(calls, lastArrival.position, first), undefined);
+  const step = 15 / leg.length;
+  assert.equal(recovery.locate(calls, lastArrival.position, sample(7100, .35 + step)), undefined);
+  const stopped = sample(10200, .35 + 2 * step);
+  assert.deepEqual(recovery.locate(calls, lastArrival.position, stopped), {call: from, atStop: false});
+  for (let ms = 13300; ms < 50000; ms += 3100) {
+    assert.deepEqual(recovery.locate(calls, lastArrival.position, sample(ms, .35 + 2 * step)), {call: from, atStop: false});
+  }
+  assert.equal(recovery.locate(calls, lastArrival.position, sample(61000, .35 + 2 * step)), undefined);
+  assert.equal(recovery.betweenStops, false);
+});
+
+test('recovered travel yields to competing ordered motion or an unrelated platform', () => {
+  const xy = (east: number, north = 0) => [north / 111195, east / 111195] as const;
+  const place = (position: number, east: number, north = 0, path_from_previous?: StopCall['path_from_previous']) => ({
+    ...call('ambiguity', position, 'B'), quay_id: `Q-${position}`, stop_place_id: `SP-${position}`,
+    coordinates: point(...xy(east, north)), path_from_previous,
+  });
+  const from = place(1, 0);
+  const to = place(2, 1000, 0, [xy(0), xy(1000)]);
+  const crossing = place(3, 200, 150);
+  const rejoin = place(4, 900, 150, [xy(200, 150), xy(400), xy(700), xy(900, 150)]);
+  const sample = (east: number, ms: number) => fix(ms, ...xy(east), {accuracyM: 1});
+  const recover = (calls: StopCall[]) => {
+    const tracker = new StopRecovery();
+    tracker.locate(calls, 1, sample(180, 0));
+    tracker.locate(calls, 1, sample(205, 3100));
+    assert.deepEqual(tracker.locate(calls, 1, sample(230, 6200)), {call: from, atStop: false});
+    return tracker;
+  };
+  const competing = [from, to, crossing, rejoin];
+  const tracker = recover(competing);
+  tracker.locate(competing, 1, sample(380, 11200));
+  tracker.locate(competing, 1, sample(430, 14300));
+  tracker.locate(competing, 1, sample(465, 17400));
+  assert.equal(tracker.locate(competing, 1, sample(505, 20500)), undefined);
+  assert.equal(tracker.betweenStops, false);
+
+  const platform = [from, to, place(3, 315, 20)];
+  const later = recover(platform);
+  assert.equal(later.locate(platform, 1, sample(315, 9300)), undefined);
+  assert.equal(later.betweenStops, false);
+});
+
 test('dated X32 and X43 variants qualify each unambiguous occurrence from a start anywhere', () => {
   for (const [code, rows, ambiguous] of [['X32', X32, [17, 30]], ['X43', X43, []]] as const) {
     const calls = datedCalls(code, rows);
