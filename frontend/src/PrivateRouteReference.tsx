@@ -125,7 +125,7 @@ const validTime = (value: any): value is Time | null => value === null || value 
   && Number.isInteger(value.day_offset) && (value.calendar_time === null || typeof value.calendar_time === 'string')
   && (value.utc === null || typeof value.utc === 'string' && Number.isFinite(Date.parse(value.utc)));
 const validJourney = (value: any): value is Journey => value && typeof value.journey_id === 'string'
-  && /^TRO:Line:1_(?:[0-9]{2}|413)$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
+  && /^TRO:Line:1_(?:[0-9]{2}|413|550)$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
   && typeof value.headsign === 'string' && typeof value.service_date === 'string'
   && Array.isArray(value.calls) && value.calls.length >= 2 && value.calls.length <= 120
   && value.calls.every((call: any, i: number) => call?.position === i + 1 && typeof call.name === 'string'
@@ -156,7 +156,7 @@ const draftPath = (draft: Saved) => scope(draft) + '/route-references?revision='
 const pilotDate = (value: string | null) => !!value && /^2026-11-2[3-9]$/.test(value);
 
 export const routeDate = (value: string | null) => pilotDate(value) || !!value && value >= '2026-11-30';
-const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413'.split(' ');
+const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413 550'.split(' ');
 
 function CityLine({ value, select, disabled }: { value: string; select: (value: string) => void; disabled: boolean }) {
   return <label>Linje <select disabled={disabled} value={value} onChange={event => select(event.target.value)}>

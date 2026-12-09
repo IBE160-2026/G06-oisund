@@ -131,7 +131,8 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string[]>([]);
   const [line, setLine] = useState('');
-  const [variants, setVariants] = useState<Variant[]>([]);
+  const [loadedVariants, setLoadedVariants] = useState<Variant[] | null>(null);
+  const variants = loadedVariants ?? [];
   const [choice, setChoice] = useState('');
   const selected = variants.find(variant => routeKey(variant) === choice);
   // The catalogue ranks variants by the number of dated departures.
@@ -223,8 +224,14 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
     if (!enabled || suspended || !open || !line || trip) return;
     let mounted = true;
     void access.current.request('/test-trip/variants?line_code=' + encodeURIComponent(line)).then(value => {
-      if (mounted && Array.isArray(value?.variants)) setVariants(value.variants);
-    }).catch(() => { if (mounted) setMessage('Traseene kunne ikke hentes. Velg linjen på nytt.'); });
+      if (!Array.isArray(value?.variants)) throw Error('Invalid route variants');
+      if (mounted) setLoadedVariants(value.variants);
+    }).catch(() => {
+      if (mounted) {
+        setLoadedVariants([]);
+        setMessage('Traseene kunne ikke hentes. Velg linjen på nytt.');
+      }
+    });
     return () => { mounted = false; };
   }, [enabled, suspended, open, line, trip?.id]);
 
@@ -299,7 +306,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
       <summary>Testtur – uten rutetid</summary>
       {open && <div className="test-trip-picker">
         <label>Linje<select value={line} disabled={busy} onChange={event => {
-          setLine(event.target.value); setVariants([]); setChoice(''); setMessage('');
+          setLine(event.target.value); setLoadedVariants(null); setChoice(''); setMessage('');
         }}>
           <option value="">{lines.length ? 'Velg linje' : 'Ingen linjer tilgjengelig ennå'}</option>
           {lines.map(code => <option key={code}>{code}</option>)}
@@ -307,7 +314,8 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
         {!!line && <label>Retning og trasé<select value={choice} disabled={busy} onChange={event => {
           setChoice(event.target.value); setPosition(0);
         }}>
-          <option value="">{variants.length ? 'Velg retning og trasé' : 'Henter traseer …'}</option>
+          <option value="">{loadedVariants === null ? 'Henter traseer …'
+            : variants.length ? 'Velg retning og trasé' : 'Ingen traseer tilgjengelig'}</option>
           {variantGroups.map(({ label, items }) => items.length > 0 && <optgroup key={label} label={label}>
             {items.map((variant, index) => <option value={routeKey(variant)} key={routeKey(variant)}>
               {direction(variant.direction)} · {variant.stops[0]} → {variant.stops.at(-1)} · {variant.stops.length} stopp · {variant.destination}
