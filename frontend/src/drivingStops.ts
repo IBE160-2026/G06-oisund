@@ -93,10 +93,12 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
         const near = delta + fix.accuracyM <= 45;
         const outside = delta - fix.accuracyM >= 55;
         const travelling = !unreliable && currentState.reason === 'tracking' && tracker.supportsTravel();
-        const needsRecovery = !estimate && currentState.reason !== 'protecting'
-          && (!located?.coordinates || unreliable || outside && !travelling);
-        if (needsRecovery || recovery.betweenStops && !estimate) {
-          const match = recovery.locate(calls, located?.position ?? 0, fix);
+        const wasBetweenStops = recovery.betweenStops;
+        // Keep the recovery trace warm while the selected leg supplies the
+        // display. Its projected position never becomes a stored occurrence.
+        const canRecover = !estimate && currentState.reason !== 'protecting';
+        const match = canRecover ? recovery.locate(calls, located?.position ?? 0, fix) : undefined;
+        if (canRecover && (!located?.coordinates || unreliable || !travelling && (outside || wasBetweenStops))) {
           if (match?.atStop) {
             const recovered: StopAssertion = {occurrenceId: match.call.occurrence_id, basis: 'gps', evidenceAt: fix.acquiredAt};
             tracker.restore(recovered, performance.now());
@@ -107,10 +109,10 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
           else remember();
           return;
         }
-        recovery.clear();
+        if (!canRecover) recovery.clear();
         if (!located) return;
-        const phase = unreliable ? 'remembered' : near ? 'here'
-          : outside ? travelling ? 'moving' : 'remembered' : null;
+        const phase = unreliable ? 'remembered' : travelling && (outside || wasBetweenStops) ? 'moving'
+          : near ? 'here' : outside ? 'remembered' : null;
         setView(previous => ({calls, position: located.position,
           phase: phase ?? (previous.position === located.position ? previous.phase : 'here')}));
       },

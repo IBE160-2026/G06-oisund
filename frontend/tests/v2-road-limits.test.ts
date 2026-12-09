@@ -430,9 +430,9 @@ test('route corroboration follows shared endpoints, never gaps or an incompatibl
 const routePoint = (east: number, north = 0) => [north / degree, east / degree] as const;
 
 test('the selected corridor keeps the countdown through closer parallel fixes and qualifies a real diversion', () => {
-  const approach = {...a, confirmedTransitions: ['B']};
+  const approach = {...a, confirmedTransitions: ['B'], elevations: [0, 0]};
   const parallel = {...a, id: 'parallel', from: 'P0', to: 'P1', shape: [metres(0, 7), metres(420, 7)],
-    kmh: 40, successors: []};
+    kmh: 40, successors: [], elevations: [-25, -25]};
   const engine = new RoadLimits(fieldArea([approach, b, c, parallel]));
   engine.setRoute([[routePoint(0), routePoint(420), routePoint(620), routePoint(1100)]]);
   assert.deepEqual(path(engine, [100, 115, 130]).next, {kmh: 30, metres: 290, id: 'N1:A:B'});
@@ -447,6 +447,8 @@ test('the selected corridor keeps the countdown through closer parallel fixes an
     assert.equal('kmh' in reading.next, false);
   }
   assert.deepEqual(engine.receive(fix(250, 10000, 13)), {current: {kmh: 40}, next: {reason: 'coverage'}});
+  for (const [index, east] of [265, 280, 295, 310].entries()) engine.receive(fix(east, 11000 + index * 1000));
+  assert.deepEqual(engine.receive(fix(325, 15000)), {current: {kmh: 50}, next: {id: 'N1:A:B', kmh: 30, metres: 100}});
 });
 
 test('route direction can be established from an older fresh fix when the GPS envelopes are wider', () => {
@@ -546,5 +548,91 @@ test('a qualified countdown holds its distance through small backwards GPS jitte
   assert.deepEqual(path(engine, [145, 160, 175]).next, {id: 'N1:A:B', kmh: 30, metres: 250});
   assert.deepEqual(engine.receive(fix(180, 3000)).next, {id: 'N1:A:B', kmh: 30, metres: 240});
   assert.deepEqual(engine.receive(fix(174, 4000)).next, {id: 'N1:A:B', kmh: 30, metres: 240});
-  assert.deepEqual(engine.read(9001, epoch + 9001).next, {reason: 'stale'});
+  assert.equal('kmh' in engine.receive(fix(175, 5000, 25)).next, false);
+  assert.deepEqual(engine.receive(fix(178, 6000)).next, {id: 'N1:A:B', kmh: 30, metres: 240});
+  for (let ms = 7000; ms <= 12000; ms += 1000) engine.receive(fix(135, ms, 25));
+  engine.receive(fix(130, 13000));
+  engine.receive(fix(140, 14000));
+  assert.deepEqual(engine.receive(fix(150, 15000)).next, {id: 'N1:A:B', kmh: 30, metres: 270});
+  assert.deepEqual(engine.read(20001, epoch + 20001).next, {reason: 'stale'});
 });
+
+test('two consistent perpendicular fixes withhold the forward warning at a crossing', () => {
+  const cross = {...a, id: 'cross', from: 'S', to: 'N', shape: [metres(170, -210), metres(170, 210)], kmh: 40, successors: []};
+  const engine = new RoadLimits(fieldArea([{...a, confirmedTransitions: ['B']}, b, c, cross]));
+  engine.setRoute([[routePoint(0), routePoint(1100)]]);
+  path(engine, [140, 155]);
+  assert.equal('kmh' in engine.receive(fix(170, 2000, 0, {accuracyM: 2})).next, true);
+  assert.equal('kmh' in engine.receive(fix(170, 3000, 3, {accuracyM: 2})).next, true);
+  assert.deepEqual(engine.receive(fix(170, 4000, 7, {accuracyM: 2})), {current: {kmh: 50}, next: {reason: 'uncertain'}});
+});
+
+test('nearby folds cannot establish a warning from a jump in forward route offset', () => {
+  const east = {...edge('east', 'E0', 'E1', 0, 176, 60, []), shape: [metres(0, 6), metres(176, 6)]};
+  const west = {...edge('west', 'W1', 'W0', 0, 176, 50, ['slower']), shape: [metres(176), metres(0)],
+    confirmedTransitions: ['slower']};
+  const slower = {...edge('slower', 'W0', 'W2', -100, 0, 30, []), shape: [metres(0), metres(-100)]};
+  const engine = new RoadLimits(fieldArea([east, west, slower]));
+  engine.setRoute([[routePoint(0, 6), routePoint(176, 6), routePoint(176), routePoint(0), routePoint(-100)]]);
+  engine.receive(fix(130, 0, 6));
+  engine.receive(fix(145, 1000, 6));
+  assert.equal('kmh' in engine.receive(fix(161, 2000)).next, false);
+});
+
+test('the selected roundabout exit retains its warning through a queue and slow turns', () => {
+  const {manifest, selected, inRing, outRing} = roundabout();
+  const engine = new RoadLimits(manifest);
+  engine.setRoute([selected]);
+  path(engine, [350, 375, 398, 413]);
+  let ms = 3000;
+  let prior = Infinity;
+  for (const [east, north] of [[418, 0], [418, 0], [418, 0], ...inRing, ...outRing, [420, 62], [420, 70]] as const) {
+    const reading = engine.receive(fix(east, ms += 1000, north, {accuracyM: 3}));
+    assert.deepEqual(reading.current, {kmh: 50}, `${east}, ${north}`);
+    assert.ok('kmh' in reading.next, `${east}, ${north}`);
+    assert.equal(reading.next.id, 'exit:selected:slower');
+    assert.equal(reading.next.kmh, 30);
+    assert.ok(reading.next.metres <= prior);
+    prior = reading.next.metres;
+  }
+});
+
+test('a true wrong roundabout exit replaces its warning and a disconnected return can reacquire it', () => {
+  const {manifest, selected, inRing} = roundabout();
+  const engine = new RoadLimits(manifest);
+  engine.setRoute([selected]);
+  path(engine, [350, 375, 398, 413]);
+  let ms = 3000;
+  const read = ([east, north]: readonly [number, number]) => engine.receive(fix(east, ms += 1000, north, {accuracyM: 3}));
+  for (const xy of inRing) read(xy);
+  for (const xy of [[463, 34], [482, 42]] as const) assert.equal('kmh' in read(xy).next, false);
+  assert.deepEqual(read([501, 50]), {current: {kmh: 40}, next: {reason: 'coverage'}});
+  for (const xy of [[520, 60], [545, 72], [559, 79], [560, 104], [560, 129], [536, 135], [512, 141],
+    [488, 146], [465, 151], [443, 156], [423, 160], [420, 172]] as const) {
+    assert.equal('kmh' in read(xy).next, false, xy.join(', '));
+  }
+  assert.deepEqual(read([420, 182]), {current: {kmh: 50}, next: {id: 'exit:selected:slower', kmh: 30, metres: 50}});
+  read([420, 192]);
+  read([420, 202]);
+  assert.deepEqual(read([420, 212]), {current: {kmh: 50}, next: {id: 'exit:selected:slower', kmh: 30, metres: 20}});
+});
+
+function roundabout() {
+  const inRing = [[420, 0], [432, 4], [442, 14], [446, 26]] as const;
+  const outRing = [[442, 38], [432, 48], [420, 52]] as const;
+  const road = (id: string, from: string, to: string, kmh: number, successors: string[],
+    points: readonly (readonly [number, number])[]): Edge => ({id, from, to, kmh, successors,
+      length: points.slice(1).reduce((length, [east, north], i) => length + Math.hypot(east - points[i][0], north - points[i][1]), 0),
+      shape: points.map(([east, north]) => metres(east, north)),
+    });
+  const selected = [[0, 0], ...inRing, ...outRing, [420, 400]] as const;
+  const manifest = fieldArea([
+    {...a, successors: ['ring-in']},
+    road('ring-in', 'N1', 'fork', 50, ['ring-out', 'wrong'], inRing),
+    road('ring-out', 'fork', 'leave', 50, ['selected'], [inRing[3], ...outRing]),
+    road('wrong', 'fork', 'unmapped-return', 40, [], [inRing[3], [501, 50], [560, 80], [560, 130], [495, 145], [423, 160]]),
+    {...road('selected', 'leave', 'exit', 50, ['slower'], [outRing[2], [420, 230]]), confirmedTransitions: ['slower']},
+    road('slower', 'exit', 'done', 30, [], [[420, 230], [420, 400]]),
+  ]);
+  return {manifest, selected: selected.map(([east, north]) => routePoint(east, north)), inRing, outRing};
+}

@@ -193,6 +193,7 @@ export class RoadLimits {
   private route: readonly (readonly Point[])[] = [];
   private selectedRoadRoute?: readonly Point[];
   private diversion: Anchor[] = [];
+  private diverted = false;
   private routeDependent = false;
 
   constructor(private readonly manifest: RoadManifest) {
@@ -222,6 +223,7 @@ export class RoadLimits {
     this.weakerRoadFixes = 0;
     this.selectedRoadRoute = undefined;
     this.diversion = [];
+    this.diverted = false;
     this.routeDependent = false;
     return (this.reading = unknown(reason));
   }
@@ -320,9 +322,15 @@ export class RoadLimits {
       let next = current;
       for (let index = 1; index < this.recent.length; index++) {
         const fix = this.recent[index];
+        const newer = this.recent[index - 1];
         const point = project(shape, fix, longitudeScale);
+        const uncertainty = fix.accuracyM + newer.accuracyM;
+        // A bend can be longer than its chord. A jump between nearby folds
+        // cannot contribute the full intervening path to observed motion.
+        const travel = Math.min(60 * (newer.acquiredAt - fix.acquiredAt) / 1_000, 2 * distanceMetres(fix, newer));
         if (!point || point.lateral > Math.max(this.manifest.uncertaintyM, fix.accuracyM)
-            || point.offset - next.offset > fix.accuracyM + this.recent[index - 1].accuracyM) break;
+            || point.offset - next.offset > uncertainty
+            || next.offset - point.offset > travel + uncertainty) break;
         if (index >= 2 && latest.acquiredAt - fix.acquiredAt >= 2_000
             && current.offset - point.offset > latest.accuracyM + fix.accuracyM) return [{shape, current}];
         next = point;
@@ -391,6 +399,8 @@ export class RoadLimits {
       const before = (this.arrivals.get(edge.from) ?? []).filter(candidate => {
         if (successor(candidate) !== edge.id) return false;
         const end = candidate.shape.at(-1)!;
+        const junction = locate(end);
+        if (!junction) return false;
         let index = candidate.shape.length - 2;
         while (candidate.shape[index][0] === end[0] && candidate.shape[index][1] === end[1]) index--;
         const previous = candidate.shape[index];
@@ -398,7 +408,9 @@ export class RoadLimits {
         const dy = (end[1] - previous[1]) * EARTH_METRES_PER_DEGREE;
         const backed = Math.min(.5, BRANCH_SAMPLE_M / Math.hypot(dx, dy));
         const sample = locate([end[0] + backed * (previous[0] - end[0]), end[1] + backed * (previous[1] - end[1])]);
-        return sample && sample.lateral <= ROUTE_ALIGNMENT_M && compatibleDirection(sample.tangent, Math.atan2(dx, dy));
+        return sample && sample.lateral <= ROUTE_ALIGNMENT_M && compatibleDirection(sample.tangent, Math.atan2(dx, dy))
+          && sample.offset < junction.offset
+          && junction.offset - sample.offset <= backed * Math.hypot(dx, dy) + ROUTE_ALIGNMENT_M;
       });
       return before.length === 1 ? before[0] : undefined;
     };
@@ -459,10 +471,29 @@ export class RoadLimits {
       || this.coherent({fix, match: continuation}, candidate, 3 * radius, radius));
   }
 
+  private crossesRoute(route: LocatedRoute, longitudeScale: number) {
+    const [latest, middle, first] = this.recent;
+    if (!first || latest.acquiredAt - first.acquiredAt > AREA_DIRECTION_WINDOW_MS
+        || distanceMetres(first, latest) <= first.accuracyM + latest.accuracyM
+        || distanceMetres(first, middle) < 1 || distanceMetres(middle, latest) < 1) return false;
+    const start = project(route.shape, first, longitudeScale), midpoint = project(route.shape, middle, longitudeScale);
+    if (!start || !midpoint) return false;
+    const heading = bearing(first, latest);
+    // Two consistent steps across locally perpendicular geometry distinguish
+    // transverse travel from one displaced fix or a turn along the route.
+    return Math.cos(heading - bearing(first, middle)) >= .8
+      && Math.cos(heading - bearing(middle, latest)) >= .8
+      && [start, midpoint, route.current].every(point => Math.abs(Math.cos(heading - point.tangent)) <= .5);
+  }
+
   private readArea(fix: PositionFix, plausible: Match[], direction: number | null, directionFrom: PositionFix | null,
-    radius: number, longitudeScale: number) {
+    radius: number, longitudeScale: number): RoadReading {
     const mono = fix.receivedMonoMs;
     const confirmed = this.confirmedRoad;
+    if (confirmed && fixAge(confirmed.fix, mono) > FIX_AGE_MS) {
+      this.warningId = null;
+      this.routeWarning = undefined;
+    }
     const directed = this.separateLevels(plausible.filter(candidate => direction === null || compatibleDirection(direction, candidate.tangent)),
       confirmed, fix, radius, direction);
     const nearSplit = ({edge, offset}: Match) => edge.splitStart && offset < radius + 5
@@ -476,7 +507,10 @@ export class RoadLimits {
     const observed = this.route.length ? this.observedRoute(longitudeScale) : undefined;
     const established = this.selectedRoadRoute;
     const newFragment = established && observed && established !== observed.shape;
-    const anchor = newFragment ? undefined : recentAnchor;
+    // A rejoin can lack a directed catalogue connection from the detour.
+    // Fresh ordered route fixes qualify it independently of that old road.
+    const rejoining = this.diverted && observed;
+    const anchor = newFragment || rejoining ? undefined : recentAnchor;
     const follows = (candidate: Match) => !recentAnchor || this.coherent(recentAnchor, candidate,
       distanceMetres(recentAnchor.fix, fix) + 2 * radius, radius);
     const located = established && project(established, fix, longitudeScale);
@@ -487,10 +521,13 @@ export class RoadLimits {
     const chain = route && this.routeChain(route, longitudeScale);
     const selected = chain?.successor;
     const start = route && directionFrom && project(route.shape, directionFrom, longitudeScale);
-    const routeDirection = !start || !route || direction === null || route.current.offset > start.offset
-      && Math.cos(direction - bearing(start, route.current)) >= .5;
-    const routeCandidates = observed === route && route
-      ? this.separateLevels(plausible, confirmed, fix, radius, direction) : directed;
+    const establishedStart = established && directionFrom && project(established, directionFrom, longitudeScale);
+    const reverse = located && establishedStart && direction !== null && located.offset < establishedStart.offset
+      && Math.cos(direction - located.tangent) <= -.5;
+    const followsSelected = established && !newFragment;
+    const routeDirection = followsSelected ? !reverse : !start || !route || direction === null
+      || route.current.offset > start.offset && Math.cos(direction - bearing(start, route.current)) >= .5;
+    const routeCandidates = route ? this.separateLevels(plausible, anchor, fix, radius, direction) : directed;
     const supported = route && routeDirection ? routeCandidates.filter(candidate => {
       const point = project(route.shape, candidate, longitudeScale);
       return point && point.lateral <= Math.min(radius, ROUTE_ALIGNMENT_M)
@@ -511,21 +548,20 @@ export class RoadLimits {
         routeMatch = eligible.reduce((best, candidate) => candidate.lateral < best.lateral ? candidate : best);
       }
     }
-    const establishedStart = established && directionFrom && project(established, directionFrom, longitudeScale);
-    const reverse = located && establishedStart && direction !== null && located.offset < establishedStart.offset
-      && Math.cos(direction - located.tangent) <= -.5;
     if (routeMatch) this.diversion = [];
     const diversion = established && !routeMatch && this.observedDiversion(fix, radius, direction, directed, fitsRoute && !reverse);
     if (established && !routeMatch && !diversion) {
-      this.warningId = null;
       return unknown(plausible.length ? 'uncertain' : 'coverage');
     }
     if (diversion) {
       this.selectedRoadRoute = undefined;
+      this.diverted = true;
+      this.recent = [];
       this.confirmedRoad = {fix, match: diversion};
       this.window = this.diversion;
       this.diversion = [];
       this.warningId = null;
+      this.routeWarning = undefined;
       this.directed = true;
       return {current: {kmh: diversion.edge.kmh!}, next: this.predict(diversion, radius)};
     }
@@ -553,11 +589,12 @@ export class RoadLimits {
     this.directed ||= direction !== null || Boolean(routeMatch);
     const routeSelection = routeMatch ? chain : undefined;
     if (routeMatch && route) {
-      if (newFragment) {
+      if (newFragment || rejoining) {
         this.window = [];
-        this.confirmedRoad = undefined;
         this.warningId = null;
       }
+      if (newFragment) this.confirmedRoad = undefined;
+      this.diverted = false;
       this.selectedRoadRoute = route.shape;
       this.routeDependent = true;
     }
@@ -589,6 +626,9 @@ export class RoadLimits {
     if (!routeMatch && !useContinuity
         && (!this.directed || this.window.length < 3 || fix.acquiredAt - this.window[0].fix.acquiredAt < 2_000)) {
       return fallback;
+    }
+    if (routeMatch && route && this.crossesRoute(route, longitudeScale)) {
+      return {current: {kmh: limit}, next: {reason: 'uncertain'}};
     }
     this.confirmedRoad = {fix, match};
     let next = this.predict(match, radius, routeSelection?.successor);

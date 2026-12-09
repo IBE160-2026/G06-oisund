@@ -13,6 +13,7 @@ test.use({baseURL: origin});
 
 for (const mode of ['passenger', 'test trip'] as const) {
   test(`${mode} keeps the selected road and counts down on its branch`, async ({page}) => {
+    test.setTimeout(75_000);
     const account = 'synthetic-field-' + randomBytes(8).toString('hex');
     const password = randomBytes(24).toString('hex');
     const setup = `
@@ -37,12 +38,19 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     const setupResult = execFileSync('docker', ['exec', '-i', '-e', 'PYTHONPATH=/app:/app/tests',
       project + '-private-api-1', 'python', '-'], {input: setup, encoding: 'utf8'});
     const [workday, activity] = mode === 'passenger' ? JSON.parse(setupResult) as string[] : [null, null];
+    const progressEndpoint = workday ? '/workdays/' + workday + '/position-anchor' : '/test-trip/progress';
+    let arrivalWrites = 0;
+    page.on('request', request => {
+      if (request.method() === 'POST' && request.url() === privateApi + progressEndpoint) {
+        arrivalWrites++;
+      }
+    });
     await page.addInitScript(() => {
       let watch: PositionCallback | undefined;
       Object.defineProperty(navigator.geolocation, 'watchPosition', {value: (next: PositionCallback) => {watch = next; return 1;}});
       Object.defineProperty(navigator.geolocation, 'clearWatch', {value: () => {watch = undefined;}});
-      Object.assign(window, {warningWatch: () => !!watch, warningFix: (latitude: number, longitude: number) => watch?.({
-        timestamp: Date.now(), coords: {latitude, longitude, accuracy: 3, speed: 20, heading: null, altitude: null,
+      Object.assign(window, {warningWatch: () => !!watch, warningFix: (latitude: number, longitude: number, speed: number) => watch?.({
+        timestamp: Date.now(), coords: {latitude, longitude, accuracy: 3, speed, heading: null, altitude: null,
           altitudeAccuracy: null, toJSON: () => ({})}, toJSON: () => ({}),
       })});
     });
@@ -114,18 +122,44 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await expect(driving).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window as any).warningWatch())).toBe(true);
     const sign = driving.getByRole('region', {name:'Fartsgrense'});
-    async function fix(east: number, north = 0) {
+    const sequence = driving.getByRole('list', {name:'Holdeplassprogresjon'});
+    async function fix(east: number, north = 0, speed = 20) {
       await page.waitForTimeout(1050);
-      await page.evaluate(([longitude, latitude]) => (window as any).warningFix(latitude, longitude), roadPoint(east, north));
+      const [longitude, latitude] = roadPoint(east, north);
+      await page.evaluate(([longitude, latitude, speed]) => (window as any).warningFix(latitude, longitude, speed),
+        [longitude, latitude, speed]);
     }
-    for (const east of [38, 61, 84, 107, 130]) await fix(east);
+    for (const east of [38, 61, 84]) await fix(east);
     await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
-    await expect(sign.getByText('Om 270 m: 30 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText(/Om \d+ m:/)).toHaveCount(0);
+    await fix(112);
+    await expect(sign.getByText('Om 290 m: 30 km/t', {exact:true})).toBeVisible();
+    await fix(130);
+    const warning = sign.getByText('Om 270 m: 30 km/t', {exact:true});
+    for (const [width, height] of [[390, 844], [740, 360], [800, 1085], [1085, 800]]) {
+      await page.setViewportSize({width, height});
+      await expect(warning).toBeVisible();
+      expect(await warning.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const parent = element.parentElement!.getBoundingClientRect();
+        return parseFloat(getComputedStyle(element).fontSize) >= 15
+          && bounds.width + 1 >= element.scrollWidth && bounds.left >= Math.max(0, parent.left - 1)
+          && bounds.right <= Math.min(window.innerWidth, parent.right + 1)
+          && bounds.bottom <= window.innerHeight;
+      })).toBe(true);
+    }
     await fix(153);
     await fix(176, 5);
     await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
     await expect(sign.getByText('Om 220 m: 30 km/t', {exact:true})).toBeVisible();
-    for (const east of [199, 222, 245, 268, 291, 314, 337, 360, 383, 406, 429, 452, 475]) await fix(east);
+    for (const east of [199, 222, 245, 268, 291, 314, 337, 360, 383, 400]) await fix(east);
+    await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
+    for (let sample = 0; sample < 3; sample++) {
+      await fix(400, 0, 0);
+      await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
+    }
+    for (const east of [423, 446, 475]) await fix(east);
+    await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
     await expect(sign.getByLabel('30 km/t', {exact:true})).toBeVisible();
     await expect(sign.getByText(/Om \d+ m:/)).toHaveCount(0);
     for (const east of [498, 521, 544, 567, 590]) await fix(east);
@@ -133,6 +167,12 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await expect(sign.getByLabel('40 km/t', {exact:true})).toHaveCount(0);
     for (const north of [33, 48, 63, 78]) await fix(600, north);
     await expect(sign.getByLabel('40 km/t', {exact:true})).toBeVisible();
+    await expect(sequence).toHaveAttribute('data-phase', /^(unknown|remembered)$/);
+    for (const north of [63, 48, 33, 18, 0]) await fix(600, north);
+    for (const east of [615, 630, 645, 660, 675, 690, 705]) await fix(east);
+    await expect(sign.getByLabel('30 km/t', {exact:true})).toBeVisible();
+    await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
+    expect(arrivalWrites).toBe(0);
   });
 }
 

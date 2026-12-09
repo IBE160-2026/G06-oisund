@@ -33,6 +33,9 @@ const CORRIDOR_MARGIN_M = 45;
 const COMPETITOR_MARGIN_M = 14;
 const MAX_SPEED_MPS = 35;
 const PATH_MARGIN_M = 35;
+const STOP_PATH_MARGIN_M = 8;
+const DEVIATION_SPAN_MS = 2_000;
+const DEVIATION_FIXES = 3;
 
 export function validStopPaths(calls: readonly StopCall[]) {
   let count = 0;
@@ -47,7 +50,8 @@ export function validStopPaths(calls: readonly StopCall[]) {
   });
 }
 
-function pathOffset(path: readonly PathPoint[], fix: PositionFix) {
+function pathOffset(path: readonly PathPoint[], fix: Pick<PositionFix, 'latitude' | 'longitude'>,
+  ordered?: {min: number; max: number}) {
   const scale = 111_195;
   const east = scale * Math.cos(fix.latitude * Math.PI / 180);
   let length = 0;
@@ -61,21 +65,78 @@ function pathOffset(path: readonly PathPoint[], fix: PositionFix) {
     const part = Math.max(0, Math.min(1, -(x * dx + y * dy) / square));
     const distance = Math.hypot(x + part * dx, y + part * dy);
     const segment = Math.sqrt(square);
-    if (distance < best.distance) best = {distance, offset: length + part * segment};
+    const offset = length + part * segment;
+    if ((!ordered || offset >= ordered.min && offset <= ordered.max) && distance < best.distance) best = {distance, offset};
     length += segment;
   }
   return {...best, length};
 }
 
-function routeMeasure(start: StopPoint, target: StopPoint, path: readonly PathPoint[] | undefined, fix: PositionFix) {
+function nearStopPath(call: StopCall, fix: PositionFix) {
+  const path = call.path_from_previous;
+  if (!path || !call.coordinates) return true;
+  const platformOffset = pathOffset(path, call.coordinates).distance;
+  const projected = pathOffset(path, fix);
+  return Number.isFinite(platformOffset)
+    && projected.length - projected.offset + fix.accuracyM <= ENTER_RADIUS_M
+    && projected.distance <= Math.max(STOP_PATH_MARGIN_M, platformOffset) + fix.accuracyM;
+}
+
+function routeMeasure(start: StopPoint, target: StopPoint, path: readonly PathPoint[] | undefined, fix: PositionFix,
+  ordered?: {min: number; max: number}) {
   if (path) {
-    const projected = pathOffset(path, fix);
+    const projected = pathOffset(path, fix, ordered);
     return {fromStart: projected.offset, toEnd: projected.length - projected.offset,
       within: projected.distance <= PATH_MARGIN_M + fix.accuracyM, length: projected.length};
   }
   const length = distanceMetres(start, target);
   const fromStart = distanceMetres(start, fix), toEnd = distanceMetres(target, fix);
   return {fromStart, toEnd, within: fromStart + toEnd <= length + CORRIDOR_MARGIN_M + fix.accuracyM, length};
+}
+
+type SegmentEvidence = {
+  fix: PositionFix; furthest: number; pending?: {fix: PositionFix; offset: number};
+  deviation?: {since: number; count: number};
+};
+
+function contradictSegment(evidence: SegmentEvidence, fix: PositionFix) {
+  const since = evidence.deviation?.since ?? fix.acquiredAt;
+  const count = (evidence.deviation?.count ?? 0) + 1;
+  if (count >= DEVIATION_FIXES && fix.acquiredAt - since >= DEVIATION_SPAN_MS) return;
+  return {fix: evidence.fix, furthest: evidence.furthest, deviation: {since, count}};
+}
+
+function plausibleStep(previous: PositionFix, fix: PositionFix) {
+  return distanceMetres(previous, fix) <= travelBudget(previous, fix);
+}
+
+function travelBudget(previous: PositionFix, fix: PositionFix) {
+  return (fix.acquiredAt - previous.acquiredAt) / 1_000 * MAX_SPEED_MPS + previous.accuracyM + fix.accuracyM;
+}
+
+function interiorMeasure(measure: ReturnType<typeof routeMeasure>, fix: PositionFix) {
+  return measure.within && measure.fromStart + fix.accuracyM < measure.length && measure.toEnd + fix.accuracyM < measure.length;
+}
+
+function continueSegment(evidence: SegmentEvidence, start: StopPoint, target: StopPoint,
+  path: readonly PathPoint[] | undefined, fix: PositionFix, interior = false) {
+  const uncertainty = evidence.fix.accuracyM + fix.accuracyM;
+  const {pending} = evidence;
+  const followsPending = pending && plausibleStep(pending.fix, fix);
+  const pendingReach = followsPending ? pending.offset + travelBudget(pending.fix, fix) : 0;
+  const measure = routeMeasure(start, target, path, fix, {
+    min: evidence.furthest - uncertainty,
+    max: Math.max(evidence.furthest + travelBudget(evidence.fix, fix), pendingReach),
+  });
+  if ((interior ? interiorMeasure(measure, fix) : measure.within) && measure.fromStart >= evidence.furthest - uncertainty) {
+    // Confirm progress with the next fix before raising the lower bound. A
+    // single fix can project far forward on a nearby turn of the same path.
+    const confirmed = followsPending
+      && measure.fromStart >= pending.offset - pending.fix.accuracyM - fix.accuracyM ? pending : undefined;
+    return {fix: confirmed?.fix ?? evidence.fix, furthest: Math.max(evidence.furthest, confirmed?.offset ?? 0),
+      pending: {fix, offset: measure.fromStart}};
+  }
+  return contradictSegment(evidence, fix);
 }
 
 export function recoveryStop(calls: readonly StopCall[], after: number, fix: PositionFix): StopCall | undefined {
@@ -85,7 +146,7 @@ export function recoveryStop(calls: readonly StopCall[], after: number, fix: Pos
   const call = near[0];
   if (call.position > after && call.quay_id && call.stop_place_id
       && !calls.some(other => other !== call && other.quay_id === call.quay_id)
-      && distanceMetres(call.coordinates!, fix) + fix.accuracyM <= ENTER_RADIUS_M) return call;
+      && distanceMetres(call.coordinates!, fix) + fix.accuracyM <= ENTER_RADIUS_M && nearStopPath(call, fix)) return call;
 }
 
 function approachingSegments(calls: readonly StopCall[], samples: readonly PositionFix[], arriving?: StopCall) {
@@ -104,7 +165,7 @@ function approachingSegments(calls: readonly StopCall[], samples: readonly Posit
       if (newer) {
         const uncertainty = fix.accuracyM + newer.fix.accuracyM;
         const along = toEnd - newer.toEnd;
-        if (along < -uncertainty || along > (newer.fix.acquiredAt - fix.acquiredAt) / 1000 * MAX_SPEED_MPS + uncertainty) break;
+        if (along < -uncertainty || along > travelBudget(fix, newer.fix)) break;
       }
       tail.push({fix, fromStart, toEnd});
     }
@@ -120,7 +181,7 @@ export class StopRecovery {
   private candidate?: StopCall;
   private samples: PositionFix[] = [];
   private movement: PositionFix[] = [];
-  private segment?: { call: StopCall; fix: PositionFix; furthest: number };
+  private segment?: { call: StopCall; evidence: SegmentEvidence };
 
   get betweenStops() { return this.segment !== undefined; }
 
@@ -129,9 +190,20 @@ export class StopRecovery {
   locate(calls: readonly StopCall[], after: number, fix: PositionFix) {
     const previous = this.movement.at(-1);
     if (previous && (previous.generation !== fix.generation || fix.acquiredAt <= previous.acquiredAt
-        || fix.acquiredAt - previous.acquiredAt >= RAW_FIX_GAP_MS
-        || distanceMetres(previous, fix) > (fix.acquiredAt - previous.acquiredAt) / 1000 * MAX_SPEED_MPS + previous.accuracyM + fix.accuracyM)) {
+        || fix.acquiredAt - previous.acquiredAt >= RAW_FIX_GAP_MS)) {
       this.clear();
+    } else if (previous && !plausibleStep(previous, fix) && (!this.segment || !plausibleStep(this.segment.evidence.fix, fix))) {
+      const segment = this.segment;
+      const evidence = segment && contradictSegment(segment.evidence, fix);
+      // An implausible fix cannot start or contribute to an arrival trace.
+      this.candidate = undefined;
+      this.samples = [];
+      if (segment && evidence && segment.call.position >= after) {
+        this.segment = {call: segment.call, evidence};
+        return {call: segment.call, atStop: false};
+      }
+      this.clear();
+      return;
     }
     const movement = [...this.movement.filter(sample => fix.acquiredAt - sample.acquiredAt <= WINDOW_MS), fix].slice(-MAX_SAMPLES);
     const stop = this.observe(calls, after - 1, fix);
@@ -153,12 +225,13 @@ export class StopRecovery {
     if (populated && call && call.position >= after && call.coordinates && target?.coordinates
         && (!nearby.length || this.segment?.call === call)
         && nearby.every(stop => stop === call || stop === target)) {
-      const measure = routeMeasure(call.coordinates, target.coordinates, target.path_from_previous, fix);
       const same = this.segment?.call === call ? this.segment : undefined;
-      if (measure.within && measure.fromStart + fix.accuracyM < measure.length
-          && measure.toEnd + fix.accuracyM < measure.length
-          && (!same || same.furthest - measure.fromStart <= same.fix.accuracyM + fix.accuracyM)) {
-        this.segment = !same || measure.fromStart >= same.furthest ? {call, fix, furthest: measure.fromStart} : same;
+      const measure = routeMeasure(call.coordinates, target.coordinates, target.path_from_previous, fix);
+      const evidence = same ? continueSegment(same.evidence, call.coordinates, target.coordinates, target.path_from_previous, fix, true)
+        : interiorMeasure(measure, fix)
+          ? {fix, furthest: measure.fromStart} : undefined;
+      if (evidence) {
+        this.segment = {call, evidence};
         return {call, atStop: false};
       }
     }
@@ -168,13 +241,13 @@ export class StopRecovery {
   observe(calls: readonly StopCall[], after: number, fix: PositionFix) {
     const candidate = recoveryStop(calls, after, fix);
     const previous = this.samples.at(-1);
+    const jump = previous && !plausibleStep(previous, fix);
     if (!candidate || candidate !== this.candidate || previous?.generation !== fix.generation
-        || previous && (fix.acquiredAt <= previous.acquiredAt || fix.acquiredAt - previous.acquiredAt >= RAW_FIX_GAP_MS
-        || distanceMetres(previous, fix) > (fix.acquiredAt - previous.acquiredAt) / 1000 * MAX_SPEED_MPS + previous.accuracyM + fix.accuracyM)) {
+        || previous && (fix.acquiredAt <= previous.acquiredAt || fix.acquiredAt - previous.acquiredAt >= RAW_FIX_GAP_MS || jump)) {
       this.candidate = undefined;
       this.samples = [];
     }
-    if (!candidate) return;
+    if (!candidate || jump) return;
     this.candidate = candidate;
     this.samples = [...this.samples.filter(sample => fix.acquiredAt - sample.acquiredAt <= WINDOW_MS), fix].slice(-MAX_SAMPLES);
     return this.samples.length >= 3 && fix.acquiredAt - this.samples[0].acquiredAt >= MIN_SPAN_MS ? candidate : undefined;
@@ -188,22 +261,15 @@ export class StopProgression {
   private assertionMono = 0;
   private lastAcquisition = -Infinity;
   private needsAnchor = false;
+  private travel?: SegmentEvidence;
 
   constructor(private readonly calls: readonly StopCall[]) {}
 
   read() { return this.state; }
 
-  supportsTravel() {
-    const at = this.calls.findIndex(call => call.occurrence_id === this.state.estimate?.occurrenceId);
-    const start = this.calls[at]?.coordinates, end = this.calls[at + 1]?.coordinates;
-    const last = this.samples.at(-1);
-    if (!start || !end || !last) return false;
-    const measure = (fix: PositionFix) => routeMeasure(start, end, this.calls[at + 1].path_from_previous, fix);
-    const recent = this.samples.slice(-3);
-    const from = recent[0];
-    return recent.length === 3 && recent.every(fix => measure(fix).within)
-      && measure(from).toEnd - measure(last).toEnd > Math.max(from.accuracyM, last.accuracyM);
-  }
+  supportsTravel() { return this.travel !== undefined; }
+
+  private clearEvidence() { this.samples = []; this.travel = undefined; }
 
   canFollow(occurrenceId: string) {
     const at = this.calls.findIndex(call => call.occurrence_id === occurrenceId);
@@ -213,7 +279,7 @@ export class StopProgression {
   choose(occurrenceId: string, wall: number, mono: number) {
     if (!this.calls.some(call => call.occurrence_id === occurrenceId)) return false;
     const assertion: StopAssertion = { occurrenceId, evidenceAt: wall, basis: 'manual' };
-    this.samples = [];
+    this.clearEvidence();
     this.lastAcquisition = wall;
     this.assertionMono = mono;
     this.needsAnchor = false;
@@ -224,7 +290,7 @@ export class StopProgression {
   restore(assertion: StopAssertion, mono: number, wall = assertion.evidenceAt) {
     if (!this.calls.some(call => call.occurrence_id === assertion.occurrenceId)) return;
     this.assertionMono = assertion.basis === 'manual' ? mono - Math.max(0, wall - assertion.evidenceAt) : -Infinity;
-    this.samples = [];
+    this.clearEvidence();
     this.lastAcquisition = assertion.evidenceAt;
     this.needsAnchor = false;
     this.state = { assertion, estimate: assertion, reason: 'waiting', stale: false };
@@ -232,24 +298,24 @@ export class StopProgression {
 
   bind(generation: number) {
     this.generation = generation;
-    this.samples = [];
+    this.clearEvidence();
   }
 
   interrupt(clear = false) {
     this.generation = null;
-    this.samples = [];
+    this.clearEvidence();
     this.state = clear
       ? { assertion: null, estimate: null, stale: false, reason: 'waiting' }
       : { ...this.state, stale: Boolean(this.state.estimate), reason: 'stale' };
   }
 
   invalidate(reason: 'poor' | 'stale') {
-    this.samples = [];
+    this.clearEvidence();
     this.state = { ...this.state, reason: this.needsAnchor ? 'reanchor' : reason, stale: this.state.estimate?.basis === 'gps' };
   }
 
   private requireAnchor() {
-    this.samples = [];
+    this.clearEvidence();
     this.needsAnchor = true;
     this.state = { ...this.state, reason: 'reanchor', stale: this.state.estimate?.basis === 'gps' };
   }
@@ -277,14 +343,19 @@ export class StopProgression {
     const since = previous ? (fix.acquiredAt - previous.acquiredAt) / 1000 : 0;
     const protectedNow = mono - this.assertionMono < MANUAL_PROTECTION_MS;
     if (previous && (since >= RAW_FIX_GAP_MS / 1000
-      || distanceMetres(previous, fix) > since * MAX_SPEED_MPS + previous.accuracyM + fix.accuracyM)) {
+        || !plausibleStep(previous, fix) && (!this.travel || !plausibleStep(this.travel.fix, fix)))) {
+      if (this.travel && since < RAW_FIX_GAP_MS / 1000) {
+        this.travel = contradictSegment(this.travel, fix);
+        if (!this.travel) this.requireAnchor();
+        return null;
+      }
       if (!protectedNow && previous.receivedMonoMs - this.assertionMono >= MANUAL_PROTECTION_MS) {
         this.requireAnchor();
         return null;
       }
       // A discarded pre-protection sample cannot invalidate the manual choice.
       // Qualify a new coherent sequence without it.
-      this.samples = [];
+      this.clearEvidence();
     }
     this.samples = [...this.samples.filter(sample => fix.acquiredAt - sample.acquiredAt <= WINDOW_MS), fix].slice(-MAX_SAMPLES);
     if (protectedNow) {
@@ -292,7 +363,14 @@ export class StopProgression {
       return null;
     }
     const withinCorridor = (sample: PositionFix) => measure(sample).within;
-    if (this.samples.length >= 3 && this.samples.slice(-3).every(sample => !withinCorridor(sample))) {
+    const established = this.travel;
+    if (established) this.travel = continueSegment(established, current, target, next.path_from_previous, fix);
+    let firstOutside = this.samples.length;
+    if (!established) {
+      while (firstOutside > 0 && !withinCorridor(this.samples[firstOutside - 1])) firstOutside--;
+    }
+    if (established && !this.travel || this.samples.length - firstOutside >= DEVIATION_FIXES
+        && fix.acquiredAt - this.samples[firstOutside].acquiredAt >= DEVIATION_SPAN_MS) {
       this.requireAnchor();
       return null;
     }
@@ -305,13 +383,28 @@ export class StopProgression {
     }
     // Form a consecutive approach since the last contradictory fix.
     let lastOutside = this.samples.length - 1;
-    while (lastOutside >= 0 && withinCorridor(this.samples[lastOutside])) lastOutside--;
+    while (lastOutside >= 0 && withinCorridor(this.samples[lastOutside])) {
+      const sample = this.samples[lastOutside], newer = this.samples[lastOutside + 1];
+      if (newer) {
+        const along = measure(sample).toEnd - measure(newer).toEnd;
+        if (along < -sample.accuracyM - newer.accuracyM || along > travelBudget(sample, newer)) break;
+      }
+      lastOutside--;
+    }
     const approach = this.samples.slice(lastOutside + 1);
     const first = approach[0], middle = approach.length > 2 ? approach[approach.length - 2] : undefined;
     const approaching = measure(fix).toEnd;
+    if (!established && middle) {
+      // Use a contiguous trace to establish departure, including slow travel
+      // whose displacement over the last three fixes is smaller than accuracy.
+      if (measure(first).toEnd - approaching > Math.max(first.accuracyM, fix.accuracyM)) {
+        this.travel = {fix: middle, furthest: measure(middle).fromStart, pending: {fix, offset: measure(fix).fromStart}};
+      }
+    }
     const supported = first && middle && fix.acquiredAt - first.acquiredAt >= MIN_SPAN_MS
+      && !this.travel?.deviation
       && distanceMetres(current, fix) - fix.accuracyM >= LEAVE_RADIUS_M
-      && near + fix.accuracyM <= ENTER_RADIUS_M
+      && near + fix.accuracyM <= ENTER_RADIUS_M && nearStopPath(next, fix)
       && measure(first).toEnd - approaching > first.accuracyM + fix.accuracyM + COMPETITOR_MARGIN_M
       && measure(middle).toEnd >= approaching - (middle.accuracyM + fix.accuracyM)
       && approach.every((sample, index) => index === 0
@@ -326,7 +419,7 @@ export class StopProgression {
     const advanced: StopAssertion = { occurrenceId: next.occurrence_id, basis: 'gps', evidenceAt: fix.acquiredAt };
     this.state = { ...this.state, estimate: advanced, stale: false,
       reason: !this.calls[at + 2] ? 'range-end' : this.calls[at + 2].coordinates ? 'tracking' : 'manual' };
-    this.samples = [];
+    this.clearEvidence();
     return advanced;
   }
 }

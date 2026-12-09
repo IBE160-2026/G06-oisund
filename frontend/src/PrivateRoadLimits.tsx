@@ -221,7 +221,7 @@ export function ActiveRoadLimits({ loadRoad, checkRevision, driving = false, rou
       {current === null
         ? <div className="driving-sign unknown" aria-label="Fartsgrense ukjent">–</div>
         : <div className={'driving-sign' + (current >= 100 ? ' three-digits' : '')} aria-label={current + ' km/t'}>{current}</div>}
-      {current !== null && next ? <p>Om {next.metres} m: {next.kmh} km/t</p>
+      {current !== null && next ? <p className="driving-limit-warning">Om {next.metres} m: {next.kmh} km/t</p>
         : current === null && <><p>Ukjent</p>{unknownReason && <small>{unknownReason}</small>}</>}
     </section>;
   }
