@@ -46,6 +46,40 @@ def test_test_trip_variants_rank_unique_stop_sequences_by_departures():
     assert all(r['service_date'] == date(2026, 12, 5) for r in routes)
 
 
+def test_line_550_is_listed_with_its_published_test_route(users):
+    from fastapi.testclient import TestClient
+    from app.private_main import app
+
+    day = date(2062, 12, 9)
+    digest = uuid4().hex * 2
+    journey_id = 'TRO:ServiceJourney:fixture-550'
+    stops = ['Ringheim', 'Langnes skole']
+    source = {'manifest_revision': 'tromso-city', 'sha256': digest}
+    journey = {'pattern_id': 'TRO:JourneyPattern:fixture-550', 'direction': 'outbound',
+               'headsign': stops[-1], 'calls': [{'name': name, 'quay_id': str(index)}
+                                               for index, name in enumerate(stops, 1)]}
+    with database() as conn:
+        conn.execute('INSERT INTO public_route_days VALUES (%s,%s,now(),%s,%s)',
+                     (day, '550', Jsonb(source), Jsonb({})))
+    try:
+        with TestClient(app) as client:
+            assert login(client, users).status_code == 200
+            assert '550' not in client.get('/test-trip/lines').json()['lines']
+            assert client.get('/test-trip/variants', params={'line_code': '550'}).json()['variants'] == []
+            with database() as conn:
+                conn.execute("UPDATE public_route_days SET journeys=%s WHERE service_date=%s AND line_code='550'",
+                             (Jsonb({journey_id: journey}), day))
+            assert '550' in client.get('/test-trip/lines').json()['lines']
+            variants = client.get('/test-trip/variants', params={'line_code': '550'})
+            assert variants.status_code == 200
+            assert variants.json()['variants'][0]['stops'] == stops
+            assert client.get('/test-trip/variants', params={'line_code': '450'}).status_code == 422
+    finally:
+        with database() as conn:
+            conn.execute("DELETE FROM public_route_days WHERE service_date=%s AND line_code='550' AND provenance->>'sha256'=%s",
+                         (day, digest))
+
+
 def test_x43_confirmed_stop_replaces_progress_and_rejects_a_late_write(client, users):
     trip = str(uuid4())
     day = '2026-12-02'

@@ -73,7 +73,7 @@ def reference_for(conn, identifier, code, day, journey_id, digest):
 def lines(request: Request):
     with database() as conn:
         draft_storage.authorized(conn, request)
-        rows = conn.execute(FIELD_DAYS + 'SELECT DISTINCT line_code FROM field_days').fetchall()
+        rows = conn.execute(FIELD_DAYS + "SELECT DISTINCT line_code FROM field_days WHERE journeys <> '{}'::jsonb").fetchall()
         found = {row['line_code'] for row in rows}
         return {'lines': [line for line in route_catalogue.CODES if line in found]}
 

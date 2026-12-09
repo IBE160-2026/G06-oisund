@@ -46,7 +46,7 @@ class FieldDecisions(StrictModel):
 
 
 class SelectedRoute(StrictModel):
-    line_code: str | None = Field(default=None, pattern=r'^(?:X?[0-9]{2}|26B|413)$')
+    line_code: str | None = Field(default=None, pattern=route_catalogue.LINE_CODE_PATTERN)
     journey_id: JourneyID
     source_sha256: Digest
     start_position: Position

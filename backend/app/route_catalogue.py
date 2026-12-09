@@ -15,7 +15,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from . import quay_catalogue, route_geometry, route_source as netex
 
-CODES = tuple('20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413'.split())
+CODES = tuple('20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413 550'.split())
+LINE_CODE_PATTERN = r'^(?:X?[0-9]{2}|26B|413|550)$'
 LINE_IDS = {code: f'TRO:Line:1_{25 if code == "26B" else code.lstrip("X")}' for code in CODES}
 CODES_BY_ID = {identifier: code for code, identifier in LINE_IDS.items()}
 MAX_ARCHIVE_BYTES = 16_000_000
