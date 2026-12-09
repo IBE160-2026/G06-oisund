@@ -1,7 +1,7 @@
 """Bounded, directional route geometry from NeTEx ServiceLink projections."""
 
 from itertools import groupby
-from math import cos, hypot, radians
+from math import cos, hypot, radians, sqrt
 import re
 
 
@@ -9,6 +9,8 @@ NETEX = {'': 'http://www.netex.org.uk/netex', 'gml': 'http://www.opengis.net/gml
 MAX_PATH_POINTS = 512
 MAX_ROUTE_PATH_POINTS = 8192
 MAX_PLATFORM_OFFSET_M = 65
+MAX_SPLIT_SHIFT_M = 80
+MAX_SPLIT_OFFSET_M = 12
 
 
 def service_links(shared):
@@ -91,15 +93,64 @@ def pattern_paths(pattern, calls, links, stops):
     return paths
 
 
+def _near_platform(point, platform):
+    latitude, longitude = platform['latitude'], platform['longitude']
+    return 111_195 * hypot(latitude - point[0], (longitude - point[1]) * cos(radians(latitude))) <= MAX_PLATFORM_OFFSET_M
+
+
 def bounds_path(path, origin, destination):
-    if not origin or not destination or not valid_path(path):
-        return False
+    return (bool(origin and destination) and valid_path(path)
+            and _near_platform(path[0], origin) and _near_platform(path[-1], destination))
 
-    def near(point, platform):
-        latitude, longitude = platform['latitude'], platform['longitude']
-        return 111_195 * hypot(latitude - point[0], (longitude - point[1]) * cos(radians(latitude))) <= MAX_PLATFORM_OFFSET_M
 
-    return near(path[0], origin) and near(path[-1], destination)
+def _nearby_projections(path, platform):
+    """Measure each local minimum once, including minima on shared vertices."""
+    latitude, longitude = platform['latitude'], platform['longitude']
+    longitude_scale = 111_195 * cos(radians(latitude))
+    metres = [(111_195 * (lat - latitude), longitude_scale * (lon - longitude)) for lat, lon in path]
+    offsets = [0.0]
+    projections = []
+    previous_fraction = 1.0
+    for index, ((y, x), (next_y, next_x)) in enumerate(zip(metres, metres[1:])):
+        dy, dx = next_y - y, next_x - x
+        squared_length = dy * dy + dx * dx
+        length = sqrt(squared_length)
+        offset = offsets[-1]
+        offsets.append(offset + length)
+        if not length:
+            continue
+        fraction = -(y * dy + x * dx) / squared_length
+        if fraction <= 0 and previous_fraction >= 1 and hypot(y, x) <= MAX_SPLIT_OFFSET_M:
+            projections.append((index, 0.0, offset))
+        if 0 < fraction < 1 and hypot(y + fraction * dy, x + fraction * dx) <= MAX_SPLIT_OFFSET_M:
+            projections.append((index, fraction, offset + fraction * length))
+        previous_fraction = fraction
+    if previous_fraction >= 1 and hypot(*metres[-1]) <= MAX_SPLIT_OFFSET_M:
+        projections.append((len(path) - 1, 0.0, offsets[-1]))
+    return projections, offsets
+
+
+def recover_joined_paths(incoming, outgoing, origin, platform, destination):
+    if (not (origin and platform and destination) or not valid_path(incoming) or not valid_path(outgoing)
+            or tuple(incoming[-1]) != tuple(outgoing[0]) or _near_platform(incoming[-1], platform)
+            or not _near_platform(incoming[0], origin) or not _near_platform(outgoing[-1], destination)):
+        return None
+
+    path = tuple(tuple(point) for point in incoming) + tuple(tuple(point) for point in outgoing[1:])
+    projections, offsets = _nearby_projections(path, platform)
+    if len(projections) != 1:
+        return None
+    index, fraction, offset = projections[0]
+    if abs(offset - offsets[len(incoming) - 1]) > MAX_SPLIT_SHIFT_M:
+        return None
+    if fraction:
+        split = tuple(start + fraction * (end - start) for start, end in zip(path[index], path[index + 1]))
+        before, after = path[:index + 1] + (split,), (split,) + path[index + 1:]
+    else:
+        before, after = path[:index + 1], path[index:]
+    if bounds_path(before, origin, platform) and bounds_path(after, platform, destination):
+        return before, after
+    return None
 
 
 def frozen_paths(conn, reference, code):
