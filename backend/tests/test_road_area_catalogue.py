@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from contextlib import closing
+import json
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -162,35 +163,119 @@ def test_pilot_chooses_a_coherent_publication_and_connects_area_edges(clocked_ar
 
 
 def test_daily_refresh_requires_the_current_box_and_package_format(clocked_area):
-    from app.road_area_catalogue import AREAS, BOX, PACKAGE_FORMAT, current_day_ready
+    from app.road_area_catalogue import AREAS, BOX, PACKAGE_FORMAT, PREVIOUS_PACKAGE_FORMAT, current_day_ready
 
     _, now = clocked_area
     day = now.astimezone(OSLO).date()
-    wrong_box, legacy, current, later = (uuid4().hex * 2 for _ in range(4))
+    wrong_box, legacy, previous, current, later = (uuid4().hex * 2 for _ in range(5))
     manifests = {area: {'id': area, 'registeredFixed': True} for area in AREAS}
     try:
-        previous = [18.70, 69.54, 19.14, 69.77]
+        previous_box = [18.70, 69.54, 19.14, 69.77]
         observed = now - timedelta(minutes=2)
-        publish(day, observed, observed, {'sha256': wrong_box, 'revision': wrong_box, 'box': previous,
+        publish(day, observed, observed, {'sha256': wrong_box, 'revision': wrong_box, 'box': previous_box,
                                          'package_format': PACKAGE_FORMAT}, manifests)
         assert not current_day_ready(now)
         observed += timedelta(minutes=1)
         old_source = {'sha256': legacy, 'revision': legacy, 'box': BOX, 'review': None}
         publish(day, observed, observed, old_source, manifests)
         assert not current_day_ready(now)
+        observed += timedelta(seconds=10)
+        previous_source = {**old_source, 'revision': previous, 'package_format': PREVIOUS_PACKAGE_FORMAT}
+        publish(day, observed, observed, previous_source, manifests)
+        assert not current_day_ready(now)
         new_source = {**old_source, 'revision': current, 'package_format': PACKAGE_FORMAT}
         with pytest.raises(ValueError, match='Conflicting'):
             publish(day, observed, observed, new_source | {'sha256': current}, manifests)
+        with pytest.raises(ValueError, match='Conflicting'):
+            publish(day, observed, observed, new_source | {'review': {'changed': True}}, manifests)
         publish(day, observed, observed, new_source, manifests)
         assert current_day_ready(now)
         with pytest.raises(ValueError, match='Conflicting'):
-            publish(day, observed, observed, old_source, manifests)
+            publish(day, observed, observed, previous_source, manifests)
         observed += timedelta(seconds=10)
         publish(day, observed, observed, old_source | {'revision': later}, manifests)
         assert not current_day_ready(now)
     finally:
         with database() as conn:
-            conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)', ([wrong_box, legacy, current, later],))
+            conn.execute('DELETE FROM public_road_area_versions WHERE revision=ANY(%s)',
+                         ([wrong_box, legacy, previous, current, later],))
+
+
+def test_registered_node_transitions_require_source_and_geometric_continuity(clocked_area, monkeypatch):
+    from app import road_area_catalogue as catalogue
+    from app.road_area_evidence import edges
+    from test_road_area_evidence import road, span
+
+    _, now = clocked_area
+    observed = now - timedelta(minutes=1)
+    day = now.astimezone(OSLO).date()
+
+    def link(name, sequence, origin, destination, start, end, **changes):
+        return road(name, sequence, origin, destination, ['1', '2'],
+                    geometri={'srid': 4326, 'wkt': f'LINESTRING ({start}, {end})'}, **changes)
+
+    approach = link('approach', 1, 'a', 'j', '69.680 18.924', '69.681 18.924', sluttposisjon=.5)
+    through = link('through', 1, 'j', 'b', '69.681 18.924', '69.682 18.924', startposisjon=.5)
+    exit_road = link('exit', 2, 'j', 'c', '69.681 18.924', '69.681 18.929')
+    source = {1: [span(40, end=.5), span(30, start=.5)], 2: [span(50)]}
+    graph, rejected = edges([approach, through, exit_road], source, {}, catalogue.BOX, day)
+    assert not rejected
+    monkeypatch.setattr(catalogue, 'read_source', lambda *args, **kw: (day, observed, observed, graph, []))
+    raw = b'frozen registered limit objects and directed network'
+    prepared = catalogue.prepare_bytes(raw, b'', now=now)
+    by_id = {edge['id']: edge for edge in prepared[4]['tromsoya']['packages'][0]['edges']}
+    assert by_id['approach-med']['successors'] == ['exit-med', 'through-med']
+    assert by_id['approach-med']['confirmedTransitions'] == ['through-med']
+    assert by_id['through-mot']['confirmedTransitions'] == ['approach-mot']
+    assert 'confirmedTransitions' not in by_id['exit-mot']
+
+    review = {
+        'source_sha256': prepared[3]['sha256'], 'effective_date': day.isoformat(),
+        'checked_at': now.isoformat(), 'valid_until': (now + timedelta(hours=1)).isoformat(),
+        'limits': {
+            'approach-med': {'kmh': 40, 'basis': 'registered', 'evidence': 'Dated approach evidence'},
+            'exit-med': {'kmh': 50, 'basis': 'registered', 'evidence': 'Dated exit evidence'},
+        },
+        'transitions': {'approach-med': {'exit-med': 'Reviewed directional sign at the exit'}},
+    }
+    reviewed = catalogue.prepare_bytes(raw, json.dumps(review).encode(), now=now)
+    reviewed_edges = {edge['id']: edge for edge in reviewed[4]['tromsoya']['packages'][0]['edges']}
+    assert reviewed_edges['approach-med']['confirmedTransitions'] == ['exit-med']
+    assert reviewed_edges['through-mot']['confirmedTransitions'] == ['approach-mot']
+
+    target = next(edge for edge in graph if edge['id'] == 'through-med')
+    origin = next(edge for edge in graph if edge['id'] == 'approach-med')
+    registered = registered_limits(graph)
+    assert 'approach-med' not in catalogue.registered_transitions(graph, registered, {'through-med': 30})
+    for invalid in ({'shape': [[18.926, 69.681], *target['shape'][1:]]},
+                    {'from': 'unconnected'}, {'start': .51},
+                    {'speed_basis': 'incomplete-limit'}):
+        variant = [{**edge, **invalid} if edge is target else edge for edge in graph]
+        assert origin['id'] not in catalogue.registered_transitions(variant, registered, {})
+
+    variable, _ = edges([approach, through, exit_road], source, {1: [span(30, start=.5, kind=721)]},
+                        catalogue.BOX, day)
+    assert not catalogue.registered_transitions(variable, registered_limits(variable), {})
+
+
+def test_registered_numbered_road_requires_a_unique_through_connection():
+    from app.road_area_catalogue import BOX, registered_transitions
+    from app.road_area_evidence import edges
+    from test_road_area_evidence import DAY, road, span
+
+    def link(name, sequence, origin, destination, start, end):
+        return road(name, sequence, origin, destination, ['1'], typeVeg_sosi='Enkel bilveg',
+                    detaljnivå='Vegtrase', vegsystemreferanse={'kortform': 'FV862 S1D1 m100'},
+                    geometri={'srid': 4326, 'wkt': f'LINESTRING ({start}, {end})'})
+
+    approach = link('regular', 1, 'a', 'j', '69.680 18.924', '69.681 18.924')
+    continuation = link('continuation', 2, 'j', 'b', '69.681 18.924', '69.682 18.924')
+    competing = link('connector', 3, 'j', 'c', '69.681 18.924', '69.682 18.925')
+    speeds = {1: [span(60)], 2: [span(50)], 3: [span(30)]}
+    for rows, expected in (([approach, continuation], {'regular-med': {'continuation-med'}}),
+                           ([approach, continuation, competing], {})):
+        graph, _ = edges(rows, speeds, {}, BOX, DAY)
+        assert registered_transitions(graph, registered_limits(graph), {}) == expected
 
 
 def test_generated_split_reaches_authenticated_pilot_with_directed_transitions(clocked_area, users, monkeypatch):

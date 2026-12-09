@@ -11,6 +11,131 @@ const privateApi = process.env.V2_FIELD_API ?? 'http://127.0.0.1:21653';
 test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207'].includes(project), 'Requires the disposable field-fixes stack');
 test.use({baseURL: origin});
 
+for (const mode of ['passenger', 'test trip'] as const) {
+  test(`${mode} keeps the selected road and counts down on its branch`, async ({page}) => {
+    const account = 'synthetic-field-' + randomBytes(8).toString('hex');
+    const password = randomBytes(24).toString('hex');
+    const setup = `
+import httpx, json
+from app.auth import provision, require_synthetic_accounts
+from app.private_storage import database
+from test_private_access import URL, login
+from test_private_workdays import prepare, confirm
+with database() as conn:
+    require_synthetic_accounts(conn)
+name, password = ${JSON.stringify(account)}, ${JSON.stringify(password)}
+owner = provision(name, password)
+if ${mode === 'passenger' ? 'True' : 'False'}:
+    with httpx.Client(base_url=URL) as client:
+        assert login(client, ([name], [owner], password)).status_code == 200
+        draft, _, decisions = prepare(client)
+        result = confirm(client, draft, decisions)
+        assert result.status_code == 200
+        saved = result.json()
+        print(json.dumps([saved['id'], saved['draft']['activities'][0]['id']]))
+`;
+    const setupResult = execFileSync('docker', ['exec', '-i', '-e', 'PYTHONPATH=/app:/app/tests',
+      project + '-private-api-1', 'python', '-'], {input: setup, encoding: 'utf8'});
+    const [workday, activity] = mode === 'passenger' ? JSON.parse(setupResult) as string[] : [null, null];
+    await page.addInitScript(() => {
+      let watch: PositionCallback | undefined;
+      Object.defineProperty(navigator.geolocation, 'watchPosition', {value: (next: PositionCallback) => {watch = next; return 1;}});
+      Object.defineProperty(navigator.geolocation, 'clearWatch', {value: () => {watch = undefined;}});
+      Object.assign(window, {warningWatch: () => !!watch, warningFix: (latitude: number, longitude: number) => watch?.({
+        timestamp: Date.now(), coords: {latitude, longitude, accuracy: 3, speed: 20, heading: null, altitude: null,
+          altitudeAccuracy: null, toJSON: () => ({})}, toJSON: () => ({}),
+      })});
+    });
+    const degree = 111_195.08, latitude = 69.65;
+    const roadPoint = (east: number, north = 0) =>
+      [18.95 + east / (degree * Math.cos(latitude * Math.PI / 180)), latitude + north / degree] as const;
+    const callPositions = [[0, 0], [795, 0]] as const;
+    const passengerPath = callPositions.map(point => [...roadPoint(...point)].reverse());
+    const calls = callPositions.map((point, index) => {
+      const [longitude, latitude] = roadPoint(...point);
+      return {
+        name: index ? 'Neste feltstopp' : 'Første feltstopp', position: index + 1, occurrence_id: 'warning-' + index,
+        quay_id: 'NSR:Quay:' + (90 + index), stop_place_id: 'NSR:StopPlace:' + (90 + index),
+        coordinates: {longitude, latitude, revision: 'r1', mapping_revision: 'm1', quay_version: '1', stop_place_version: '1'},
+        path_from_previous: index ? passengerPath : undefined, arrival: null, departure: null, coordinate_issue: null,
+      };
+    });
+    const stamp = new Date(Date.now() - 60_000).toISOString();
+    const expires = new Date(Date.now() + 15 * 60_000).toISOString();
+    const roadRevision = 'synthetic-warning';
+    const graph = [
+      {id:'approach', from:'a', to:'b', length:400, shape:[roadPoint(0), roadPoint(400)],
+        kmh:50, successors:['main', 'branch'], confirmedTransitions:['main', 'branch']},
+      {id:'main', from:'b', to:'c', length:200, shape:[roadPoint(400), roadPoint(600)], kmh:30, successors:['route-end', 'detour']},
+      {id:'route-end', from:'c', to:'g', length:200, shape:[roadPoint(600), roadPoint(800)], kmh:30, successors:[]},
+      {id:'detour', from:'c', to:'h', length:200, shape:[roadPoint(600), roadPoint(600, 200)], kmh:40, successors:[]},
+      {id:'branch', from:'b', to:'d', length:400, shape:[roadPoint(400), roadPoint(400, 400)], kmh:60, successors:[]},
+      {id:'parallel', from:'e', to:'f', length:300, shape:[roadPoint(160, 8), roadPoint(460, 8)], kmh:80, successors:[]},
+    ];
+    await page.route(privateApi + '/road-areas/pilot', route => route.fulfill({json:{
+      status:'qualified', confirmed:graph.length, manifest:{id:'pilot', profile:'NVDB-AREA-1', revision:roadRevision,
+        retrievedAt:stamp, checkedAt:stamp, validFrom:stamp, validUntil:expires, uncertaintyM:10, path:[],
+        packages:[{id:'pilot', revision:roadRevision, edges:graph}]},
+    }}));
+    await page.route(privateApi + '/road-areas/pilot/revision', route => route.fulfill({json:{revision:roadRevision}}));
+    if (workday) {
+      await page.route(privateApi + '/workdays/' + workday + '/driving-trip', route => route.fulfill({json:{
+        workday_id:workday, trip:{activity_id:activity, active:true, selection_revision:1},
+      }}));
+      await page.route(privateApi + '/workdays/' + workday + '/position-coordinates/' + activity, route => route.fulfill({json:{
+        workday_id:workday, activity_id:activity, expires_at:expires, calls, reason:null, terminal:false, source:null,
+        route:{activity_id:activity, status:'compatible', compatible:true, basis:'1'.repeat(64), start_position:1,
+          end_position:2, service_date:'2031-01-02', journey_id:'fixture-journey', pattern_id:'fixture-pattern',
+          source_version:'1', decision_revision:1},
+      }}));
+    } else {
+      const trip = {id:'warning-field-trip', line_code:'413', direction:'inbound', headsign:'Tromsø',
+        position:1, position_confirmed:false, progress_at:stamp, expires_at:expires, calls};
+      await page.route(privateApi + '/test-trip', route => route.fulfill({json:{trip}}));
+    }
+    await page.goto(origin + '/private');
+    await page.getByLabel('Brukernavn').fill(account);
+    await page.getByLabel('Passord', {exact:true}).fill(password);
+    await page.getByRole('button', {name:'Logg inn', exact:true}).click();
+    const driving = page.getByRole('main', {name:workday ? 'Kjørevisning' : 'Kjørevisning for testtur', exact:true});
+    if (workday) {
+      await page.getByRole('button', {name:'Dagen din', exact:true}).click();
+      await page.getByRole('button', {name:'Åpne plan 2031-01-02 · versjon 1'}).click();
+      await page.getByRole('button', {name:'Start skift', exact:true}).click();
+      const dialog = page.getByRole('dialog', {name:'Bekreft skiftstart'});
+      await dialog.getByRole('button', {name:'Buss ikke tildelt ennå'}).click();
+      await page.getByRole('button', {name:'Registrer internnummer'}).click();
+      await page.getByRole('textbox', {name:'Fysisk buss'}).fill('4210');
+      await page.getByRole('button', {name:'Lagre fysisk buss'}).click();
+      await page.getByRole('button', {name:'Gjenoppta kjøring'}).click();
+      await expect(driving).toHaveAttribute('data-activity-id', activity!);
+      await expect(driving.getByRole('list', {name:'Holdeplassprogresjon'})).toContainText('Første feltstopp');
+    }
+    await expect(driving).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as any).warningWatch())).toBe(true);
+    const sign = driving.getByRole('region', {name:'Fartsgrense'});
+    async function fix(east: number, north = 0) {
+      await page.waitForTimeout(1050);
+      await page.evaluate(([longitude, latitude]) => (window as any).warningFix(latitude, longitude), roadPoint(east, north));
+    }
+    for (const east of [38, 61, 84, 107, 130]) await fix(east);
+    await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText('Om 270 m: 30 km/t', {exact:true})).toBeVisible();
+    await fix(153);
+    await fix(176, 5);
+    await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText('Om 220 m: 30 km/t', {exact:true})).toBeVisible();
+    for (const east of [199, 222, 245, 268, 291, 314, 337, 360, 383, 406, 429, 452, 475]) await fix(east);
+    await expect(sign.getByLabel('30 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText(/Om \d+ m:/)).toHaveCount(0);
+    for (const east of [498, 521, 544, 567, 590]) await fix(east);
+    await fix(600, 18);
+    await expect(sign.getByLabel('40 km/t', {exact:true})).toHaveCount(0);
+    for (const north of [33, 48, 63, 78]) await fix(600, north);
+    await expect(sign.getByLabel('40 km/t', {exact:true})).toBeVisible();
+  });
+}
+
 test('unassigned bus gates driving and the same browser session can resume', async ({page, browser}) => {
   const account = 'synthetic-field-' + randomBytes(8).toString('hex');
   const password = randomBytes(24).toString('hex');

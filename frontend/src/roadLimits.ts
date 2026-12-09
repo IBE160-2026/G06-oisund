@@ -5,6 +5,10 @@ const WARNING_RESET_METRES = 320;
 const FIX_AGE_MS = 5_000;
 const AREA_DIRECTION_WINDOW_MS = 3_000;
 const EARTH_METRES_PER_DEGREE = 111_195.08;
+const ROUTE_ALIGNMENT_M = 6;
+const BRANCH_TRACE_M = 80;
+const BRANCH_SAMPLE_M = 8;
+const MAX_BRANCH_CHECKS = 512;
 // The catalogue accepts up to 5 m of uncertainty on each NVDB elevation.
 const MIN_LEVEL_SEPARATION_M = 15;
 
@@ -45,6 +49,7 @@ export type RoadReading = {
   current: { kmh: number } | { reason: RoadReason };
   next: { kmh: number; metres: number; id: string } | { reason: AheadReason };
 };
+type RoadWarning = Extract<RoadReading['next'], {id: string}>;
 const unknown = (reason: RoadReason): RoadReading => ({ current: { reason }, next: { reason } });
 const finite = (value: unknown, minimum: number, maximum: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= maximum;
@@ -127,7 +132,7 @@ function project(shape: readonly Point[], fix: Pick<PositionFix, 'latitude' | 'l
   return nearest && { ...nearest, length: offset };
 }
 
-function bearing(from: PositionFix, to: PositionFix) {
+function bearing(from: Pick<PositionFix, 'latitude' | 'longitude'>, to: Pick<PositionFix, 'latitude' | 'longitude'>) {
   return Math.atan2((to.longitude - from.longitude) * Math.cos(to.latitude * Math.PI / 180), to.latitude - from.latitude);
 }
 
@@ -150,7 +155,10 @@ function continuousDirection(samples: PositionFix[], fix: PositionFix, radius: n
   }) ? samples[start] : undefined;
 }
 
-type Anchor = { fix: PositionFix; match: Match };
+type Anchor = { fix: PositionFix; match: Match; safelyInside?: boolean; beyondBoundary?: boolean };
+type LocatedRoute = { shape: readonly Point[]; current: Projection & { length: number } };
+type RouteSuccessor = (edge: Edge) => string | undefined;
+type RouteChain = { successor: RouteSuccessor; predecessor: (edge: Edge) => Edge | undefined };
 type Extent = { edge: Edge; west: number; east: number; south: number; north: number };
 
 function extent(edge: Edge): Extent {
@@ -167,6 +175,7 @@ function extent(edge: Edge): Extent {
 export class RoadLimits {
   private readonly edges: Map<string, Edge> | null;
   private readonly extents: Extent[];
+  private readonly arrivals = new Map<string, Edge[]>();
   private readonly geometryOnly: boolean;
   private situationLease: number;
   private previous: PositionFix | null = null;
@@ -176,16 +185,24 @@ export class RoadLimits {
   private reading: RoadReading = unknown('waiting');
   private establishedLimit: number | null = null;
   private warningId: string | null = null;
+  private routeWarning?: RoadWarning;
   private wentOffPath = false;
   private directed = false;
   private confirmedRoad?: Anchor;
   private weakerRoadFixes = 0;
   private route: readonly (readonly Point[])[] = [];
+  private selectedRoadRoute?: readonly Point[];
+  private diversion: Anchor[] = [];
   private routeDependent = false;
 
   constructor(private readonly manifest: RoadManifest) {
     this.edges = bindings(manifest);
     this.extents = this.edges ? Array.from(this.edges.values(), extent) : [];
+    for (const {edge} of this.extents) {
+      const arrivals = this.arrivals.get(edge.to) ?? [];
+      arrivals.push(edge);
+      this.arrivals.set(edge.to, arrivals);
+    }
     this.geometryOnly = manifest?.profile === 'NVDB-AREA-1' && this.extents.every(({ edge }) => edge.kmh === null);
     this.situationLease = manifest?.profile === 'NVDB-AREA-1' && manifest.situationLeaseUntil !== undefined
       ? timestamp(manifest.situationLeaseUntil) : Infinity;
@@ -198,10 +215,13 @@ export class RoadLimits {
     this.consensus = [];
     this.establishedLimit = null;
     this.warningId = null;
+    this.routeWarning = undefined;
     this.wentOffPath = false;
     this.directed = false;
     this.confirmedRoad = undefined;
     this.weakerRoadFixes = 0;
+    this.selectedRoadRoute = undefined;
+    this.diversion = [];
     this.routeDependent = false;
     return (this.reading = unknown(reason));
   }
@@ -253,13 +273,18 @@ export class RoadLimits {
     return this.reading;
   }
 
-  private coherent(prior: Anchor, candidate: Match, budget: number, radius: number) {
+  private coherent(prior: Anchor, candidate: Match, budget: number, radius: number, selected?: RouteSuccessor) {
     if (prior.match.edge.id === candidate.edge.id) {
       const delta = candidate.offset - prior.match.offset;
       return delta >= -radius && delta <= budget;
     }
     const initial = prior.match.edge;
-    const pending = initial.successors.map(id => ({ id, travelled: initial.length - prior.match.offset, depth: 1 }));
+    const successors = (edge: Edge) => {
+      if (!selected) return edge.successors;
+      const next = selected(edge);
+      return next ? [next] : [];
+    };
+    const pending = successors(initial).map(id => ({ id, travelled: initial.length - prior.match.offset, depth: 1 }));
     const shortest = new Map<string, number>();
     while (pending.length) {
       const next = pending.shift()!;
@@ -267,7 +292,7 @@ export class RoadLimits {
       shortest.set(next.id, next.travelled);
       if (next.id === candidate.edge.id && next.travelled + candidate.offset <= budget) return true;
       const edge = this.edges?.get(next.id);
-      edge?.successors.forEach(id => pending.push({ id, travelled: next.travelled + edge.length, depth: next.depth + 1 }));
+      if (edge) successors(edge).forEach(id => pending.push({ id, travelled: next.travelled + edge.length, depth: next.depth + 1 }));
     }
     return false;
   }
@@ -286,21 +311,136 @@ export class RoadLimits {
     return { current: { kmh: limit }, next: { reason: 'uncertain' } };
   }
 
-  private observedRoute(radius: number, longitudeScale: number) {
-    const [latest, middle, ...earlier] = this.recent;
-    const first = earlier.find(fix => latest.acquiredAt - fix.acquiredAt >= 2_000);
-    if (!middle || !first) return;
-    const fixes = this.recent.slice(0, this.recent.indexOf(first) + 1);
+  private observedRoute(longitudeScale: number): LocatedRoute | undefined {
+    const latest = this.recent[0];
+    if (this.recent.length < 3) return;
     const observed = this.route.flatMap(shape => {
-      const projections = fixes.map(fix => project(shape, fix, longitudeScale));
-      if (!projections.every((point, index) => point && point.lateral <= Math.max(radius, fixes[index].accuracyM))) return [];
-      const current = projections[0]!, oldest = projections.at(-1)!;
-      if (current.offset - oldest.offset <= latest.accuracyM + first.accuracyM
-          || projections.some((point, index) => index > 0
-            && point!.offset - projections[index - 1]!.offset > fixes[index].accuracyM + fixes[index - 1].accuracyM)) return [];
-      return [{shape, current}];
+      const current = project(shape, latest, longitudeScale);
+      if (!current || current.lateral > Math.max(this.manifest.uncertaintyM, latest.accuracyM)) return [];
+      let next = current;
+      for (let index = 1; index < this.recent.length; index++) {
+        const fix = this.recent[index];
+        const point = project(shape, fix, longitudeScale);
+        if (!point || point.lateral > Math.max(this.manifest.uncertaintyM, fix.accuracyM)
+            || point.offset - next.offset > fix.accuracyM + this.recent[index - 1].accuracyM) break;
+        if (index >= 2 && latest.acquiredAt - fix.acquiredAt >= 2_000
+            && current.offset - point.offset > latest.accuracyM + fix.accuracyM) return [{shape, current}];
+        next = point;
+      }
+      return [];
     });
     if (observed.length === 1) return observed[0];
+  }
+
+  private routeChain(route: LocatedRoute, longitudeScale: number): RouteChain {
+    const decisions = new Map<string, string | undefined>();
+    const locate = ([longitude, latitude]: Point) => project(route.shape, {longitude, latitude}, longitudeScale);
+    let remaining = 0;
+    let trace = BRANCH_TRACE_M;
+    // Match the geometry along each possible exit. Short links can share the
+    // approach, so continue through their successors before choosing a branch.
+    const fit = (edge: Edge, offset: number, walked: number, depth: number): 'fits' | 'outside' | 'unknown' => {
+      if (remaining-- <= 0) return 'unknown';
+      for (let i = 1; i < edge.shape.length; i++) {
+        const [ax, ay] = edge.shape[i - 1], [bx, by] = edge.shape[i];
+        const length = Math.hypot((bx - ax) * longitudeScale, (by - ay) * EARTH_METRES_PER_DEGREE);
+        if (!length) continue;
+        const tangent = Math.atan2((bx - ax) * longitudeScale, (by - ay) * EARTH_METRES_PER_DEGREE);
+        const count = Math.ceil(length / BRANCH_SAMPLE_M);
+        const step = length / count;
+        for (let sample = 0; sample < count; sample++) {
+          if (remaining-- <= 0) return 'unknown';
+          if (route.current.length - offset < step / 2) return walked >= BRANCH_SAMPLE_M ? 'fits' : 'unknown';
+          const fraction = (sample + .5) / count;
+          const point = locate([ax + (bx - ax) * fraction, ay + (by - ay) * fraction]);
+          if (!point || point.lateral > ROUTE_ALIGNMENT_M || !compatibleDirection(point.tangent, tangent)
+              || Math.abs(point.offset - (offset + step / 2)) > 2 * ROUTE_ALIGNMENT_M) return 'outside';
+          walked += step;
+          offset = point.offset + step / 2;
+          if (walked >= trace) return 'fits';
+        }
+      }
+      if (route.current.length - offset <= ROUTE_ALIGNMENT_M) return walked >= BRANCH_SAMPLE_M ? 'fits' : 'unknown';
+      if (depth >= 8 || !edge.successors.length) return 'unknown';
+      const following = edge.successors.map(id => {
+        const successor = this.edges?.get(id);
+        return successor ? fit(successor, offset, walked, depth + 1) : 'unknown';
+      });
+      return following.includes('fits') ? 'fits' : following.includes('unknown') ? 'unknown' : 'outside';
+    };
+    const successor: RouteSuccessor = edge => {
+      if (decisions.has(edge.id)) return decisions.get(edge.id);
+      const end = locate(edge.shape.at(-1)!);
+      if (!end || end.lateral > ROUTE_ALIGNMENT_M || end.length - end.offset < BRANCH_SAMPLE_M) {
+        decisions.set(edge.id, undefined);
+        return;
+      }
+      remaining = MAX_BRANCH_CHECKS;
+      trace = edge.successors.length === 1 ? BRANCH_SAMPLE_M : BRANCH_TRACE_M;
+      const exits = edge.successors.map(id => {
+        const successor = this.edges?.get(id);
+        return {id, support: successor ? fit(successor, end.offset, 0, 1) : 'unknown'};
+      });
+      const plausible = exits.filter(exit => exit.support !== 'outside');
+      const chosen = remaining >= 0 && plausible.length === 1 && plausible[0].support === 'fits'
+        ? plausible[0].id : undefined;
+      decisions.set(edge.id, chosen);
+      return chosen;
+    };
+    const predecessor = (edge: Edge) => {
+      const before = (this.arrivals.get(edge.from) ?? []).filter(candidate => {
+        if (successor(candidate) !== edge.id) return false;
+        const end = candidate.shape.at(-1)!;
+        let index = candidate.shape.length - 2;
+        while (candidate.shape[index][0] === end[0] && candidate.shape[index][1] === end[1]) index--;
+        const previous = candidate.shape[index];
+        const dx = (end[0] - previous[0]) * longitudeScale;
+        const dy = (end[1] - previous[1]) * EARTH_METRES_PER_DEGREE;
+        const backed = Math.min(.5, BRANCH_SAMPLE_M / Math.hypot(dx, dy));
+        const sample = locate([end[0] + backed * (previous[0] - end[0]), end[1] + backed * (previous[1] - end[1])]);
+        return sample && sample.lateral <= ROUTE_ALIGNMENT_M && compatibleDirection(sample.tangent, Math.atan2(dx, dy));
+      });
+      return before.length === 1 ? before[0] : undefined;
+    };
+    return {successor, predecessor};
+  }
+
+  private observedDiversion(fix: PositionFix, radius: number, direction: number | null, directed: Match[], fitsRoute: boolean) {
+    const candidate = directed.length === 1 ? directed[0] : undefined;
+    const confirmedLimit = this.confirmedRoad?.match.edge.kmh;
+    const fromBoundary = candidate?.edge.splitStart || confirmedLimit != null && candidate?.edge.kmh !== confirmedLimit ? 5 : 0;
+    if (fitsRoute || direction === null || candidate?.edge.kmh == null || candidate.offset < radius + fromBoundary
+        || candidate.offset + radius > candidate.edge.length) {
+      this.diversion = [];
+      return;
+    }
+    const prior = this.diversion.at(-1);
+    const travel = prior ? distanceMetres(prior.fix, fix) : 0;
+    if (prior && (fixAge(prior.fix, fix.receivedMonoMs) > FIX_AGE_MS
+        || travel < Math.max(3, Math.min(prior.fix.accuracyM, fix.accuracyM))
+        || prior.match.edge.id === candidate.edge.id && candidate.offset <= prior.match.offset
+        || !this.coherent(prior, candidate, travel + 2 * radius, radius))) this.diversion = [];
+    if (prior?.match.edge.kmh !== candidate.edge.kmh) this.diversion = [];
+    this.diversion = [...this.diversion.filter(point => fixAge(point.fix, fix.receivedMonoMs) <= FIX_AGE_MS),
+      {fix, match: candidate}].slice(-12);
+    const first = this.diversion[0];
+    if (this.diversion.length >= 3
+        && fix.acquiredAt - first.fix.acquiredAt >= 2_000
+        && distanceMetres(first.fix, fix) > Math.max(radius, first.fix.accuracyM + fix.accuracyM)) return candidate;
+  }
+
+  private routeMargin(match: Match, chain: RouteChain, minimum: number, forward: boolean) {
+    let edge = match.edge;
+    let distance = forward ? edge.length - match.offset : match.offset;
+    const visited = new Set([edge.id]);
+    while (distance < minimum) {
+      const next = forward ? this.edges?.get(chain.successor(edge) ?? '') : chain.predecessor(edge);
+      if (!next || visited.has(next.id) || next.kmh !== match.edge.kmh) return false;
+      visited.add(next.id);
+      distance += next.length;
+      edge = next;
+    }
+    return true;
   }
 
   private separateLevels(candidates: Match[], confirmed: Anchor | undefined, fix: PositionFix, radius: number, direction: number | null) {
@@ -319,7 +459,8 @@ export class RoadLimits {
       || this.coherent({fix, match: continuation}, candidate, 3 * radius, radius));
   }
 
-  private readArea(fix: PositionFix, plausible: Match[], direction: number | null, radius: number, longitudeScale: number) {
+  private readArea(fix: PositionFix, plausible: Match[], direction: number | null, directionFrom: PositionFix | null,
+    radius: number, longitudeScale: number) {
     const mono = fix.receivedMonoMs;
     const confirmed = this.confirmedRoad;
     const directed = this.separateLevels(plausible.filter(candidate => direction === null || compatibleDirection(direction, candidate.tangent)),
@@ -330,19 +471,64 @@ export class RoadLimits {
     const fallback = uncertainFallback ? unknown('uncertain') : this.areaReading(directed, fix, plausible.length > 0);
     if (uncertainFallback) this.consensus = [];
     const prior = this.window.at(-1);
-    const anchor = prior && fixAge(prior.fix, mono) <= FIX_AGE_MS ? prior
+    const recentAnchor = prior && fixAge(prior.fix, mono) <= FIX_AGE_MS ? prior
       : confirmed && fixAge(confirmed.fix, mono) <= FIX_AGE_MS ? confirmed : undefined;
-    const follows = (candidate: Match) => !anchor || this.coherent(anchor, candidate,
-      distanceMetres(anchor.fix, fix) + 2 * radius, radius);
-    const route = plausible.length > 1 && this.route.length ? this.observedRoute(radius, longitudeScale) : undefined;
-    const supported = route ? directed.filter(candidate => {
+    const observed = this.route.length ? this.observedRoute(longitudeScale) : undefined;
+    const established = this.selectedRoadRoute;
+    const newFragment = established && observed && established !== observed.shape;
+    const anchor = newFragment ? undefined : recentAnchor;
+    const follows = (candidate: Match) => !recentAnchor || this.coherent(recentAnchor, candidate,
+      distanceMetres(recentAnchor.fix, fix) + 2 * radius, radius);
+    const located = established && project(established, fix, longitudeScale);
+    const fitsRoute = Boolean(located && located.lateral <= radius);
+    const route = observed ?? (
+      located && fitsRoute && confirmed && fixAge(confirmed.fix, mono) <= FIX_AGE_MS
+        ? { shape: established!, current: located } : undefined);
+    const chain = route && this.routeChain(route, longitudeScale);
+    const selected = chain?.successor;
+    const start = route && directionFrom && project(route.shape, directionFrom, longitudeScale);
+    const routeDirection = !start || !route || direction === null || route.current.offset > start.offset
+      && Math.cos(direction - bearing(start, route.current)) >= .5;
+    const routeCandidates = observed === route && route
+      ? this.separateLevels(plausible, confirmed, fix, radius, direction) : directed;
+    const supported = route && routeDirection ? routeCandidates.filter(candidate => {
       const point = project(route.shape, candidate, longitudeScale);
-      return point && point.lateral <= Math.min(radius, 6)
+      return point && point.lateral <= Math.min(radius, ROUTE_ALIGNMENT_M)
         && Math.abs(point.offset - route.current.offset) <= radius
-        && !plausible.some(other => other.lateral + Math.min(3, radius / 2) < candidate.lateral)
-        && compatibleDirection(route.current.tangent, candidate.tangent);
+        && (established && !newFragment || !plausible.some(other => other.lateral + Math.min(3, radius / 2) < candidate.lateral))
+        && compatibleDirection(point.tangent, candidate.tangent)
+        && (!anchor || this.coherent(anchor, candidate, distanceMetres(anchor.fix, fix) + 2 * radius, radius, selected));
     }) : [];
-    const routeMatch = supported.length === 1 && follows(supported[0]) ? supported[0] : undefined;
+    let routeMatch = supported.length === 1 ? supported[0] : undefined;
+    if (!routeMatch && supported.length > 1 && anchor && selected) {
+      const continued = supported.filter(candidate => candidate.edge.id === anchor.match.edge.id
+        ? candidate.offset < candidate.edge.length : candidate.offset > 0);
+      if (continued.length === 1) routeMatch = continued[0];
+      else if (supported.every(candidate => candidate.edge.kmh === supported[0].edge.kmh)) {
+        // All projections lie on the same selected chain. At the end of a
+        // short link, a projection clamped to that endpoint may also qualify.
+        const eligible = continued.length ? continued : supported;
+        routeMatch = eligible.reduce((best, candidate) => candidate.lateral < best.lateral ? candidate : best);
+      }
+    }
+    const establishedStart = established && directionFrom && project(established, directionFrom, longitudeScale);
+    const reverse = located && establishedStart && direction !== null && located.offset < establishedStart.offset
+      && Math.cos(direction - located.tangent) <= -.5;
+    if (routeMatch) this.diversion = [];
+    const diversion = established && !routeMatch && this.observedDiversion(fix, radius, direction, directed, fitsRoute && !reverse);
+    if (established && !routeMatch && !diversion) {
+      this.warningId = null;
+      return unknown(plausible.length ? 'uncertain' : 'coverage');
+    }
+    if (diversion) {
+      this.selectedRoadRoute = undefined;
+      this.confirmedRoad = {fix, match: diversion};
+      this.window = this.diversion;
+      this.diversion = [];
+      this.warningId = null;
+      this.directed = true;
+      return {current: {kmh: diversion.edge.kmh!}, next: this.predict(diversion, radius)};
+    }
     const connected = directed.filter(follows);
     const match = routeMatch ?? (connected.length === 1 ? connected[0] : undefined);
     const onConfirmedRoad = match && confirmed && fixAge(confirmed.fix, mono) <= FIX_AGE_MS
@@ -365,20 +551,37 @@ export class RoadLimits {
       return fallback;
     }
     this.directed ||= direction !== null || Boolean(routeMatch);
-    this.window = [...this.window.filter(point => fixAge(point.fix, mono) <= FIX_AGE_MS), {fix, match}].slice(-12);
-    const inside = match.offset >= radius && match.offset + radius <= match.edge.length;
+    const routeSelection = routeMatch ? chain : undefined;
+    if (routeMatch && route) {
+      if (newFragment) {
+        this.window = [];
+        this.confirmedRoad = undefined;
+        this.warningId = null;
+      }
+      this.selectedRoadRoute = route.shape;
+      this.routeDependent = true;
+    }
+    const safelyInside = routeSelection
+      ? this.routeMargin(match, routeSelection, radius + (match.edge.splitStart ? 5 : 0), false)
+        && this.routeMargin(match, routeSelection, radius, true)
+      : match.offset >= radius && match.offset + radius <= match.edge.length;
+    const beyondBoundary = routeSelection
+      ? this.routeMargin(match, routeSelection, radius + 5, false)
+      : match.offset >= radius + 5;
+    this.window = [...this.window.filter(point => fixAge(point.fix, mono) <= FIX_AGE_MS),
+      {fix, match, safelyInside, beyondBoundary}].slice(-12);
     const limit = match.edge.kmh;
-    const changingLimit = confirmed && limit !== null && confirmed.match.edge.kmh !== limit;
-    if (limit === null || !inside || connected.some(nearSplit)) {
+    const changingLimit = !newFragment && confirmed && limit !== null && confirmed.match.edge.kmh !== limit;
+    if (limit === null || !safelyInside || !routeSelection && connected.some(nearSplit)) {
       this.warningId = null;
-      return changingLimit ? unknown('uncertain') : fallback;
+      return routeSelection ? unknown(limit === null ? 'unverified' : 'uncertain')
+        : changingLimit ? unknown('uncertain') : fallback;
     }
     if (changingLimit) {
       const edgeEvidence = this.window.slice(-3);
       if (edgeEvidence.length < 3 || fix.acquiredAt - edgeEvidence[0].fix.acquiredAt < 2_000
-          || edgeEvidence.some(point => point.match.edge.id !== match.edge.id
-            || point.match.offset - Math.max(this.manifest.uncertaintyM, point.fix.accuracyM) < 5
-            || point.match.offset + Math.max(this.manifest.uncertaintyM, point.fix.accuracyM) > point.match.edge.length)) {
+          || edgeEvidence.some(point => (routeSelection ? point.match.edge.kmh !== limit : point.match.edge.id !== match.edge.id)
+            || !point.beyondBoundary || !point.safelyInside)) {
         this.warningId = null;
         return unknown('uncertain');
       }
@@ -388,8 +591,11 @@ export class RoadLimits {
       return fallback;
     }
     this.confirmedRoad = {fix, match};
-    this.routeDependent ||= Boolean(routeMatch && !qualifiesWithoutRoute);
-    const next = this.predict(match, radius);
+    let next = this.predict(match, radius, routeSelection?.successor);
+    if (routeSelection && 'id' in next && this.warningId === next.id && this.routeWarning?.id === next.id) {
+      next = {...next, metres: Math.min(next.metres, this.routeWarning.metres)};
+    }
+    this.routeWarning = routeSelection && 'id' in next ? next : undefined;
     this.warningId = 'id' in next ? next.id : null;
     return {current: {kmh: limit}, next};
   }
@@ -436,7 +642,7 @@ export class RoadLimits {
       candidates.push(candidate);
     }
     if (this.manifest.profile === 'NVDB-AREA-1') {
-      return (this.reading = this.readArea(fix, plausible, direction, radius, longitudeScale));
+      return (this.reading = this.readArea(fix, plausible, direction, directionFrom, radius, longitudeScale));
     }
     if (candidates.length !== 1 || direction === null && !prior && previous !== null) {
       this.window = [];
@@ -471,14 +677,14 @@ export class RoadLimits {
     return (this.reading = { current: { kmh: match.edge.kmh }, next });
   }
 
-  private predict(match: Match, radius: number): RoadReading['next'] {
+  private predict(match: Match, radius: number, selected?: RouteSuccessor): RoadReading['next'] {
     let edge = match.edge;
     let distance = edge.length - match.offset;
     const visited = new Set<string>([edge.id]);
     while (distance - radius <= WARNING_RESET_METRES) {
       const pathIndex = this.wentOffPath ? -1 : this.manifest.path.indexOf(edge.id);
       const expected = pathIndex < 0 ? undefined : this.manifest.path[pathIndex + 1];
-      const chosen = expected ?? (edge.successors.length === 1 ? edge.successors[0] : undefined);
+      const chosen = selected ? selected(edge) : expected ?? (edge.successors.length === 1 ? edge.successors[0] : undefined);
       if (!chosen) return { reason: edge.successors.length > 1 ? 'branch' : 'coverage' };
       const successor = this.edges?.get(chosen);
       if (!successor || visited.has(chosen) || successor.kmh === null) return { reason: 'coverage' };

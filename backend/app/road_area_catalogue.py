@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
-from math import isfinite
+from math import cos, hypot, isfinite, radians
 from pathlib import Path
 import sys
 from urllib.parse import parse_qs, urlsplit
@@ -29,7 +29,8 @@ MAX_AREA_VERTICES = 350_000
 ROAD_AREA_KEEP_VERSIONS = 2
 ROAD_AREA_PRUNE_BATCH = 128
 FIXED_LIMIT_MAX_AGE = timedelta(hours=26)
-PACKAGE_FORMAT = 'directed-elevation-splits-v1'
+PREVIOUS_PACKAGE_FORMAT = 'directed-elevation-splits-v1'
+PACKAGE_FORMAT = 'directed-elevation-splits-node-transitions-v2'
 
 
 def read_bounded(path, limit):
@@ -202,6 +203,76 @@ def registered_limits(graph):
     return result
 
 
+def registered_transitions(graph, registered, reviewed):
+    indexed = {edge['id']: edge for edge in graph}
+    arrivals = {}
+    for edge in graph:
+        arrivals.setdefault(edge['to'], []).append(edge)
+
+    def vector(start, end):
+        return ((end[0] - start[0]) * 111_195 * cos(radians(start[1])),
+                (end[1] - start[1]) * 111_195)
+
+    def joined(origin, target):
+        end, start = origin['shape'][-1], target['shape'][0]
+        if origin['to'] != target['from'] or hypot(*vector(end, start)) > 1:
+            return False
+        return (('elevations' not in origin or 'elevations' not in target)
+                or abs(origin['elevations'][-1] - target['elevations'][0]) <= 5)
+
+    def direct_continuation(origin, target):
+        end, start = origin['shape'][-1], target['shape'][0]
+        previous = next((point for point in reversed(origin['shape'][:-1]) if point != end), end)
+        following = next((point for point in target['shape'][1:] if point != start), start)
+        dx, dy = vector(previous, end)
+        ex, ey = vector(start, following)
+        return dx * ex + dy * ey > .5 * hypot(dx, dy) * hypot(ex, ey)
+
+    def same_position(origin, target):
+        return (origin['sequence'] == target['sequence'] and origin['orientation'] == target['orientation']
+                and (origin['end'] == target['start'] if origin['orientation'] == 'MED'
+                     else origin['start'] == target['end']))
+
+    def common_road(origin, target, successors):
+        # At a sequence break, require a single straight through road on both
+        # sides of the node. A shared route number alone can also label ramps.
+        number = road_number(origin['road_reference'])
+        if (not number or road_number(target['road_reference']) != number
+                or origin['parent_evidence'] or target['parent_evidence']
+                or origin['level'] != target['level'] or origin['road_type'] != target['road_type']
+                or not direct_continuation(origin, target)
+                or any(item not in indexed for item in origin['successors'])
+                or target['unresolved_at_start']):
+            return False
+        exits = [edge for edge in successors if edge['to'] != origin['from']
+                 and road_number(edge['road_reference']) == number]
+        approaches = [edge for edge in arrivals[origin['to']] if edge['from'] != target['to']
+                      and road_number(edge['road_reference']) == number]
+        return exits == [target] and approaches == [origin]
+
+    result = {}
+    for origin in graph:
+        origin_id = origin['id']
+        if origin_id not in registered or origin_id in reviewed:
+            continue
+        successors = [indexed[item] for item in origin['successors'] if item in indexed]
+        for target in successors:
+            target_id = target['id']
+            if (target_id not in registered or target_id in reviewed
+                    or registered[origin_id] == registered[target_id] or not joined(origin, target)):
+                continue
+            if origin.get('splitEnd') and target.get('splitStart') and origin['reference'] == target['reference']:
+                result.setdefault(origin_id, set()).add(target_id)
+                continue
+            # Both static objects must cover their local edge all the way to
+            # the shared node. An inherited speed alone cannot place a change.
+            if origin['speed_basis'] != 'registered-static' or target['speed_basis'] != 'registered-static':
+                continue
+            if same_position(origin, target) or common_road(origin, target, successors):
+                result.setdefault(origin_id, set()).add(target_id)
+    return result
+
+
 def crosses_source_boundary(edge, next_day):
     records = [edge['validity'], *edge['speed_evidence'], *edge['direction_evidence']]
     parent = edge['parent_evidence']
@@ -252,7 +323,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
     source = {'sha256': digest, 'revision': revision, 'date': day.isoformat(), 'box': BOX,
               'pages': pages, 'review': review, 'package_format': PACKAGE_FORMAT}
     registered = registered_limits(graph)
-    indexed = {edge['id']: edge for edge in graph}
+    generated = registered_transitions(graph, registered, values)
     midnight_oslo = next_day.astimezone(OSLO)
     if review is None:
         until = max(until, min(midnight_oslo + timedelta(hours=2), observed + FIXED_LIMIT_MAX_AGE))
@@ -282,14 +353,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
                 if until > next_day and crosses_source_boundary(edge, midnight_oslo):
                     item['registeredUntil'] = next_day.isoformat()
                     boundaries.add(next_day.isoformat())
-            transitions = changes.get(edge['id'], [])
-            if edge.get('splitEnd') and edge['id'] in registered and edge['id'] not in values:
-                transitions = sorted(set(transitions) | {
-                    successor for successor in edge['successors']
-                    if successor in registered and successor not in values and indexed[successor].get('splitStart')
-                    and indexed[successor]['reference'] == edge['reference']
-                    and registered[successor] != registered[edge['id']]
-                })
+            transitions = sorted(set(changes.get(edge['id'], ())) | generated.get(edge['id'], set()))
             if transitions:
                 item['confirmedTransitions'] = transitions
             decision = review['limits'].get(edge['id']) if review else None
@@ -328,11 +392,13 @@ def publish(day, observed, checked, source, areas):
                        SET source = EXCLUDED.source, manifest = EXCLUDED.manifest, revision = EXCLUDED.revision
                        WHERE public_road_area_versions.revision = EXCLUDED.revision
                           OR (EXCLUDED.source->>'package_format' = %s
-                              AND public_road_area_versions.source->>'package_format' IS NULL
+                              AND (public_road_area_versions.source->>'package_format' IS NULL
+                                   OR public_road_area_versions.source->>'package_format' = %s)
                               AND public_road_area_versions.source->>'sha256' = EXCLUDED.source->>'sha256'
                               AND public_road_area_versions.source->'review' IS NOT DISTINCT FROM EXCLUDED.source->'review')
                    RETURNING revision''',
-                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest), PACKAGE_FORMAT),
+                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest),
+                 PACKAGE_FORMAT, PREVIOUS_PACKAGE_FORMAT),
             ).fetchone()
             if row is None:
                 raise ValueError(f'Conflicting public road archive or review for {day} / {area}')
