@@ -559,7 +559,9 @@ with httpx.Client(base_url=URL) as client:
   await expect(openPlan).toHaveCount(0);
   await workspace.selectOption('history');
   await expect(workspace).toHaveValue('history');
-  await expect(page.getByRole('button', {name:/2031-01-02/})).toBeVisible();
+  await openPlan.click();
+  await expect(page.getByRole('heading', {name:'Skift avsluttet'})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Gjenoppta kjøring'})).toHaveCount(0);
 });
 
 test('dated X43 detour highlights the approaching stop without saving a false arrival', async ({page}) => {
