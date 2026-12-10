@@ -115,3 +115,24 @@ Pixel 10 Pro XL med Android 17 og Brave viste frontendbygget `main-CI4Fkh8Q.js` 
 - Fjern overlapping mellom bunnlinjen, avvik og stopprad i liggende mobilvisning med to kort. Gjenta på Pixel 413 og 24.
 - Gi føreren tilgang til full avvikstekst, kilde, gyldighet og berørt strekning fra kjørevisningen. Avklar og prøv en synlig historikk for avsluttede manuelle avvik.
 - Avklar hva føreren skal kunne se ved totalt nettbrudd, og prøv den valgte visningen. Gjenta 413 med installert feltapp, fysisk GPS, faktisk skilting og en relevant aktiv kildemelding når en slik er tilgjengelig.
+
+## 2026-12-10 kl. 18:16 — Jonas Øisund
+
+### Oppgave
+
+Rett overlappingen i liggende kjørevisning og la føreren åpne hele trafikkavviket. Verifiser begge typer på samme Pixel og tur på 413.
+
+### Plan
+
+- Behold holdepunktene og fartsvarselet på skjermen mens et avvik leses. Send meldingstekst gjennom fører-API-et.
+- Reproduser to aktive avvik på 413 fra Olavsvern med samme isolerte konto, PostgreSQL, SIRI-SX-simulering og simulert fart/GPS som i første prøve.
+
+### Resultat
+
+- Avvikskortene åpner en detaljvisning med full tittel, meldingstekst og tilgjengelig informasjon om kilde, gyldighet og område eller strekning. Lang tekst rulles i avvikspanelet. «Lukk avvik» eller Escape går tilbake til kortene.
+- På USB-tilkoblet Pixel 10 Pro XL, Android 17 og Brave, bygget `main-DeKRmMzY.js`, fikk begge kort plass i liggende 986 × 362 og stående 443 × 792. I liggende visning var det 17 CSS-piksler fra nederste kort til bunnlinjen og 12,5 fra åpent panel til bunnlinjen. Sandvika Nyrud, gjeldende 50 og «30 km/t om 270 m» var synlige med kortene, med manuelt avvik åpent og med automatisk avvik åpent. Prøven åpnet kortene med berøring, kontrollerte begge fulle meldingstekstene og gikk tilbake til kortene. Skjermbilder og mål ligger i `tmp/pixel-avviksretting-20261210/`.
+- TypeScript/Vite, 86 avviks- og geografiprøver og 68 bevegelsesprøver bestod. Prøven brukte et lokalt bygg med simulert fartsgrunnlag og posisjon.
+
+### Åpne punkter
+
+- Avklar synlig historikk for avsluttede manuelle avvik. Feltprøve med installert app og faktisk GPS og skilting på 413 står fortsatt åpen.
