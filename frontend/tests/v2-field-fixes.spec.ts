@@ -107,7 +107,7 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await page.getByRole('button', {name:'Logg inn', exact:true}).click();
     const driving = page.getByRole('main', {name:workday ? 'Kjørevisning' : 'Kjørevisning for testtur', exact:true});
     if (workday) {
-      await page.getByRole('button', {name:'Dagen din', exact:true}).click();
+      await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
       await page.getByRole('button', {name:'Åpne plan 2031-01-02 · versjon 1'}).click();
       await page.getByRole('button', {name:'Start skift', exact:true}).click();
       const dialog = page.getByRole('dialog', {name:'Bekreft skiftstart'});
@@ -131,11 +131,11 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     }
     for (const east of [38, 61, 84]) await fix(east);
     await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
-    await expect(sign.getByText(/Om \d+ m:/)).toHaveCount(0);
+    await expect(sign.locator('.driving-limit-warning')).toHaveCount(0);
     await fix(112);
-    await expect(sign.getByText('Om 290 m: 30 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText('30 km/t om 290 m', {exact:true})).toBeVisible();
     await fix(130);
-    const warning = sign.getByText('Om 270 m: 30 km/t', {exact:true});
+    const warning = sign.getByText('30 km/t om 270 m', {exact:true});
     for (const [width, height] of [[390, 844], [740, 360], [800, 1085], [1085, 800]]) {
       await page.setViewportSize({width, height});
       await expect(warning).toBeVisible();
@@ -151,7 +151,7 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await fix(153);
     await fix(176, 5);
     await expect(sign.getByLabel('50 km/t', {exact:true})).toBeVisible();
-    await expect(sign.getByText('Om 220 m: 30 km/t', {exact:true})).toBeVisible();
+    await expect(sign.getByText('30 km/t om 220 m', {exact:true})).toBeVisible();
     for (const east of [199, 222, 245, 268, 291, 314, 337, 360, 383, 400]) await fix(east);
     await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
     for (let sample = 0; sample < 3; sample++) {
@@ -161,7 +161,7 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     for (const east of [423, 446, 475]) await fix(east);
     await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
     await expect(sign.getByLabel('30 km/t', {exact:true})).toBeVisible();
-    await expect(sign.getByText(/Om \d+ m:/)).toHaveCount(0);
+    await expect(sign.locator('.driving-limit-warning')).toHaveCount(0);
     for (const east of [498, 521, 544, 567, 590]) await fix(east);
     await fix(600, 18);
     await expect(sign.getByLabel('40 km/t', {exact:true})).toHaveCount(0);
@@ -216,7 +216,7 @@ with httpx.Client(base_url=URL) as client:
     await expect(target.getByText('Du er logget inn.')).toBeVisible();
   }
   await signIn(page);
-  await page.getByRole('button', {name: 'Dagen din', exact: true}).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
   await page.getByRole('button', {name: 'Åpne plan 2031-01-02 · versjon 1'}).click();
   await page.getByRole('button', {name: 'Start skift', exact: true}).click();
   const dialog = page.getByRole('dialog', {name: 'Bekreft skiftstart'});

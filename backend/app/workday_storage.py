@@ -195,7 +195,13 @@ def read(request, identifier):
 def listing(request, cursor=None):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
-        rows = conn.execute("SELECT id,source_draft_id,source_revision,content->>'service_date' AS service_date,expires_at FROM workdays WHERE owner=%s AND expires_at > clock_timestamp() AND (%s::uuid IS NULL OR id > %s) ORDER BY id LIMIT 51", (owner, cursor, cursor)).fetchall()
+        rows = conn.execute(
+            """SELECT w.id, w.source_draft_id, w.source_revision, w.content->>'service_date' AS service_date,
+                      w.expires_at, coalesce(l.state, 'confirmed') AS state
+               FROM workdays w LEFT JOIN workday_lifecycles l ON l.workday_id=w.id
+               WHERE w.owner=%s AND w.expires_at > clock_timestamp() AND (%s::uuid IS NULL OR w.id > %s)
+               ORDER BY w.id LIMIT 51""", (owner, cursor, cursor),
+        ).fetchall()
         auth.session(conn, request)
         final_now = conn.execute('SELECT clock_timestamp() AS now').fetchone()['now']
         scanned_cursor = rows[-1]['id'] if len(rows) > 50 else None

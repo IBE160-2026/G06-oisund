@@ -138,14 +138,14 @@ test(`saved draft requires explicit choice and recovers a lost reply (${rechecke
   await page.getByRole('button', { name: 'Velg mulig strekning 1–2' }).click();
   await page.getByRole('button', { name: 'Lagre valgt avgang og strekning' }).click();
   await expect(page.getByText('Lagringen er uavklart.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Til godkjenning', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).locator('option[value=approval]')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Fortsett til godkjenning', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Kontroller lagringsforsøket' }).click();
   await expect(page.getByRole('heading', { name: 'Lagret rutevalg · versjon 1' })).toBeVisible();
   expect(writes).toBe(1);
   await expect(page.getByText(/Retning fra Syntetisk test: Utgående.*I utkastet: Manuell retning/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Til godkjenning', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('approval');
   await expect(page.getByRole('heading', { name: 'Lagrede rutevalg som følger planen' })).toBeVisible();
   expect(reviewCommand.expected_route_revision).toBe(1);
   await expect(page.getByRole('button', { name: 'Bekreft gjennomgått plan' })).toBeDisabled();
@@ -201,7 +201,7 @@ test('automatic route shows the pinned direction separately from the raw draft a
   await page.getByRole('button', {name: 'Hent lagrede rutevalg'}).click();
   await expect(page.getByText(/Retning fra Syntetisk test: Inngående.*I utkastet: inbound/)).toBeVisible();
   await expect(page.getByRole('textbox', {name: 'Retning', exact: true})).toHaveValue('inbound');
-  await page.getByRole('button', {name: 'Dagen din', exact: true}).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
   await page.getByRole('button', {name: 'Åpne plan 2026-11-23 · versjon 1'}).click();
   await page.getByText('Bekreftede detaljer og historisk kilde', {exact: true}).click();
   await expect(page.getByText('Inngående', {exact: true})).toBeVisible();

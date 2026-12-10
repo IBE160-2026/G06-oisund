@@ -47,7 +47,7 @@ test('extremely slow device clock does not overflow session or draft expiry time
   await openedPlan(page, context);
   await page.waitForTimeout(100);
   await expect(page.getByRole('heading', { name: 'Privat arbeidsrom', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: /^Åpne 2031-01-02/ }).click();
   await page.waitForTimeout(100);
@@ -83,7 +83,7 @@ for (const imported of [false, true]) test(`fixed device clock clears expired sa
   Object.assign(content, { service_date: '2032-02-03', physical_bus: 'Synthetic retained field' });
   const saved = await post(context, '/drafts', { operation_id: (await post(context, '/draft-operations', {})).operation_id, expected_revision: 0, draft: content });
   python(`with database() as conn:\n conn.execute("UPDATE drafts SET expires_at=statement_timestamp()+interval '5 seconds',created_at=statement_timestamp()+interval '5 seconds'-interval '7 days' WHERE id=%s", (${JSON.stringify(saved.id)},))\n`);
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: /^\u00c5pne 2032-02-03/ }).click();
   await expect(page.getByLabel('Buss/vogn', { exact: true })).toHaveValue('Synthetic retained field');

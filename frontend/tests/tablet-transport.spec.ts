@@ -6,7 +6,7 @@ const syntheticImport = JSON.parse(readFileSync(new URL('./fixtures/pdf-upload.j
 
 // Boundary regression for the combined main/tablet frontend. No real accounts,
 // cookies, Cloudflare tokens, Docker commands or database connections are used.
-async function fixture(page: Page, baseURL: string | undefined) {
+async function fixture(page: Page, baseURL: string | undefined, workdays: object[] = []) {
   if (!baseURL || !/^http:\/\/127\.0\.0\.1:1848[13]$/.test(baseURL)) throw Error('Expected strict loopback tablet baseURL');
   const allowedOrigin = new URL(baseURL).origin;
   const now = Date.now();
@@ -39,7 +39,7 @@ async function fixture(page: Page, baseURL: string | undefined) {
     if (path === '/driving-resume') { await reply(200, { workday_id: null, revision: 0 }); return; }
     if (path === '/test-trip') { await reply(200, { trip: null }); return; }
     if (path === '/drafts') { await reply(200, { drafts: [], next_cursor: null }); return; }
-    if (path === '/workdays') { await reply(200, { workdays: [], next_cursor: null }); return; }
+    if (path === '/workdays') { await reply(200, { workdays: workdays, next_cursor: null }); return; }
     if (path === '/imports/pdf') {
       state.importedBytes = [...(request.postDataBuffer() ?? [])];
       await reply(state.importStatus, state.importBody); return;
@@ -214,11 +214,11 @@ for (const outcome of ['restored', 'cancel', 'logout', 'expired', 'different-acc
 
 for (const failure of ['invalid-json', 'network', 'body-timeout'] as const) test(`PDF ${failure} is distinct from parser rejection`, async ({ page, baseURL }) => {
   const state = await fixture(page, baseURL);
-  const editor = page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true });
+  const navigation = page.getByRole('combobox', { name: 'Side i arbeidsrommet' });
   const bus = page.getByLabel('Buss/vogn', { exact: true });
-  await editor.click();
+  await navigation.selectOption('editor');
   await bus.fill('Ulagret buss');
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   if (failure === 'body-timeout') {
     await page.evaluate(() => {
       const originalFetch = window.fetch;
@@ -235,7 +235,7 @@ for (const failure of ['invalid-json', 'network', 'body-timeout'] as const) test
   await expect(page.getByText(failure === 'network' ? 'Opplastingen kunne ikke fullføres.' : failure === 'body-timeout' ? 'Opplastingen eller tolkingen tok for lang tid.' : 'Serveren returnerte et svar som ikke kunne brukes.', { exact: false })).toBeVisible();
   await expect(picker).toHaveValue('');
   await expect(page.getByRole('heading', { name: 'Importsammendrag' })).toHaveCount(0);
-  await editor.click();
+  await navigation.selectOption('editor');
   await expect(bus).toHaveValue('Ulagret buss');
   expect(state.apiCalls).not.toContain('POST /drafts');
   expect(state.unexpected).toEqual([]);
@@ -243,7 +243,7 @@ for (const failure of ['invalid-json', 'network', 'body-timeout'] as const) test
 
 test('session suspension hides private input and restores the same unsaved proposal', async ({ page, baseURL }) => {
   const state = await fixture(page, baseURL);
-  await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
   await page.getByLabel('Vognløp', { exact: true }).fill('FIKTIV-BROWSER-RETAINED');
   state.available = false;
   await page.evaluate(() => {
@@ -320,4 +320,31 @@ test('failed logout keeps private content locked through reload and settles only
   await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeHidden();
   await expect(theme).toHaveAttribute('aria-pressed', 'true');
   expect(state.unexpected).toEqual([]);
+});
+
+test('the same workspace selector shows active plans and historical shifts separately', async ({ page, baseURL }) => {
+  const summary = {
+    source_draft_id: 'a0000000-0000-4000-8000-000000000010',
+    source_revision: 1,
+    expires_at: new Date(Date.now() + 86400_000).toISOString(),
+  };
+  await page.setViewportSize({width: 390, height: 844});
+  await fixture(page, baseURL, [
+    {...summary, id: 'a0000000-0000-4000-8000-000000000011', service_date: '2031-01-02', state: 'confirmed'},
+    {...summary, id: 'a0000000-0000-4000-8000-000000000012', service_date: '2031-01-03', state: 'ended'},
+  ]);
+  const navigation = page.getByRole('combobox', {name: 'Side i arbeidsrommet'});
+  const active = page.getByRole('button', {name: /Åpne plan 2031-01-02/});
+  const historical = page.getByRole('button', {name: /Åpne plan 2031-01-03/});
+  await expect(active).toBeVisible();
+  await expect(historical).toHaveCount(0);
+  await expect(navigation.locator('option').nth(4)).toHaveText('Historikk');
+  await navigation.focus();
+  await page.keyboard.press('End');
+  await expect(navigation).toHaveValue('history');
+  await expect(historical).toBeVisible();
+  await expect(active).toHaveCount(0);
+  await page.setViewportSize({width: 1366, height: 900});
+  await expect(navigation).toBeVisible();
+  await expect(navigation).toHaveValue('history');
 });

@@ -19,7 +19,7 @@ async function second(context: any, original: any) {
   return post(context, '/drafts/' + saved.id + '/confirm', { operation_id: review.operation_id, expected_revision: 1, acknowledgements: review.unknowns.map((u: any) => u.id), classifications: {} });
 }
 async function navigateSecond(page: any) {
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne plan 2031-01-03 · versjon 1', exact: true }).click();
   await expect(page.getByText('Ingen aktivitet valgt', { exact: true })).toBeVisible();

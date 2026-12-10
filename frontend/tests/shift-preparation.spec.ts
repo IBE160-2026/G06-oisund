@@ -100,7 +100,7 @@ test('new edit invalidates saved review and unfinished time cannot bypass explic
   await loginAndImport(page); await button(page, 'Alt stemmer – lagre og fortsett').click();
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toBeVisible(); await editor(page);
   await page.getByLabel('Startdato', { exact: true }).first().fill('');
-  await expect(button(page, 'Lagre utkast')).toBeDisabled(); await expect(button(page, 'Til godkjenning')).toBeDisabled();
+  await expect(button(page, 'Lagre utkast')).toBeDisabled(); await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).locator('option[value=approval]')).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toHaveCount(0); expect((await fullDraft(context, (await drafts(context))[0].id)).revision).toBe(1);
 });
 
@@ -215,7 +215,7 @@ test('approval navigation returns from a clean notice registry to visible saved 
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toBeVisible();
   await button(page, 'Manuelt vedlikeholdte avvik').click();
   await expect(page.getByRole('heading', { name: 'Gjennomgå og bekreft', exact: true })).toBeHidden();
-  await button(page, 'Til godkjenning').click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('approval');
   await expect(page.getByRole('heading', { name: 'Gjennomgå og bekreft', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toBeVisible();
   await expect(button(page, 'Prøv gjennomgang på nytt')).toHaveCount(0);

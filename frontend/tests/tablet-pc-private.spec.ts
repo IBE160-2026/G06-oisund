@@ -15,7 +15,7 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   });
   // A navigation replaces the temporary stylesheet, so reapply text enlargement.
   await page.addStyleTag({ content: `:root { font-size: ${scale}%; }` });
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Rediger utkast', exact: true })).toBeFocused();
@@ -29,7 +29,7 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   // A confirmed source draft cannot be reviewed again, even after editing.
   // Create a separate real draft for the review/acknowledgement surface.
   await post(context, '/drafts', { operation_id: (await post(context, '/draft-operations', {})).operation_id, expected_revision: 0, draft: { ...draft.draft, service_date: '2031-01-03', activities: draft.draft.activities.map((a: any) => ({ ...a, start: a.start?.replace('2031-01-03', '2031-01-04').replace('2031-01-02', '2031-01-03') ?? null, end: a.end?.replace('2031-01-03', '2031-01-04').replace('2031-01-02', '2031-01-03') ?? null })) } });
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne 2031-01-03 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Rediger utkast', exact: true })).toBeFocused();
@@ -50,7 +50,7 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Aktivitetsstatus og avslutningsstatus', exact: true })).toHaveText('Aktivitetsstatusen er lagret.');
   await measure(page, info, 'outcome'); await measureFocus(page, info, 'outcome'); await dayScreen(page);
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await measure(page, info, 'preparation-with-plan');
   // Regression: the original day button is hidden while preparation is visible.
   const invoker = page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true });

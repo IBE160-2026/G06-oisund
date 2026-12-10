@@ -302,14 +302,15 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
 
 .driver-speed-area { align-self: start; }
 .driving-speed .driving-limit-warning {
-  font-size: 18px;
-  font-weight: 750;
-  line-height: 1.2;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 700px), (orientation: landscape) and (max-height: 470px) {
-  .driving-speed .driving-limit-warning { font-size: 15px; }
-}
+.driving-limit-warning strong { font-size: clamp(20px, 3vw, 26px); white-space: nowrap; }
 .driving-own-speed { text-align: center; color: var(--drive-secondary); font-size: 14px; white-space: nowrap; }
 .driving-ready-status { font-weight: 700; }
 .driving-period {

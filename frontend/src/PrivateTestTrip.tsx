@@ -63,6 +63,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
   const [saveError, setSaveError] = useState(false);
   const unsaved = useRef<number | null>(null);
   const confirmedAt = useRef(trip.progress_at);
+  const confirmedPosition = useRef(trip.position_confirmed === false ? 0 : trip.position);
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -83,13 +84,23 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
       });
       if (value?.id !== trip.id || value.position < progress || !Number.isFinite(Date.parse(value.progress_at))) throw Error();
       confirmedAt.current = value.progress_at;
+      confirmedPosition.current = value.position;
+      synchronized({...trip, position: value.position, progress_at: value.progress_at, position_confirmed: true});
       if (unsaved.current === progress) unsaved.current = null;
       setSaveError(false);
     } catch {
       setSaveError(true);
       try {
         const current = readTrip(await request('/test-trip'));
-        if (current?.id === trip.id && current.progress_at !== confirmedAt.current) synchronized(current);
+        if (current?.id === trip.id && current.progress_at !== confirmedAt.current) {
+          confirmedAt.current = current.progress_at;
+          confirmedPosition.current = current.position_confirmed === false ? 0 : current.position;
+          if (confirmedPosition.current >= progress) {
+            if (unsaved.current !== null && unsaved.current <= confirmedPosition.current) unsaved.current = null;
+            setSaveError(false);
+            synchronized({...current, calls: trip.calls});
+          }
+        }
       } catch {}
     } finally { busy.current = false; setSaving(false); }
   }
@@ -98,6 +109,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
   const view = useStopTracking(trip.calls, start && {
     occurrenceId: start.occurrence_id, basis: 'gps', evidenceAt: Date.parse(trip.progress_at),
   }, (_, call) => {
+    if (call.position <= Math.max(confirmedPosition.current, unsaved.current ?? 0)) return;
     unsaved.current = call.position;
     void saveProgress();
   });
@@ -185,7 +197,11 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
         }
         const current = readTrip(await request('/test-trip'));
         if (version !== active.current) return;
-        setTrip(current);
+        setTrip(previous => {
+          if (!current || previous?.id !== current.id) return current;
+          if (Date.parse(previous.progress_at) > Date.parse(current.progress_at)) return previous;
+          return current;
+        });
         const resume = !!current && !paused;
         setDriving(resume);
         openingChanged(resume);

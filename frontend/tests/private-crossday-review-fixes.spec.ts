@@ -116,8 +116,8 @@ test('retained reader does not hide preparation editor or account maintenance af
   await page.getByRole('button', { name: 'Les avvik for linjer og datoer', exact: true }).click();
   const reader = page.getByRole('region', { name: 'Avvik for linjer og datoer', exact: true });
   await expect(reader.locator('summary')).toHaveCount(1); await reader.getByLabel('Bekreftet linje', { exact: true }).selectOption('20');
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
   await open(page); await expect(page.getByRole('heading', { name: 'Manuelt vedlikeholdte avvik', exact: true })).toBeVisible(); await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
-  await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Nytt manuelt utkast', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor'); await expect(page.getByRole('heading', { name: 'Nytt manuelt utkast', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click(); await expect(reader).toBeVisible(); await expect(reader.getByLabel('Bekreftet linje', { exact: true })).toHaveValue('20');
 });

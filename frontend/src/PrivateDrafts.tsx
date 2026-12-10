@@ -83,7 +83,7 @@ function ActivityComparison({ content, activity, index, match, unresolved }: { c
 }
 
 export function PrivateDrafts({ upload, request, mutation, dirtyChanged, settingsBlocked, expired, suspended, workspaceVisible, sessionExpiresAt }: Props) {
-  const [screen, setScreen] = useState<'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan'>('upload');
+  const [screen, setScreen] = useState<'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan' | 'history'>('upload');
   const [resumePending, setResumePending] = useState(true);
   const [testTripOpening, setTestTripOpening] = useState(true);
   const opening = resumePending || screen === 'upload' && testTripOpening;
@@ -438,12 +438,13 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
   return <div className="private-drafts" hidden={suspended}><section aria-label="Private utkast" hidden={opening}>
     {(() => {
       const locked = confirmationLocked || routeLocked || !!pending || !!pendingDelete || busy || suspended;
-      const destination = screen === 'approval' || screen === 'plan' || screen === 'editor' ? screen : 'upload';
+      const destination = screen === 'approval' || screen === 'plan' || screen === 'editor' || screen === 'history' ? screen : 'upload';
       const pages = [
         {id:'upload', label:'Forberedelse og planlister'},
         {id:'editor', label:'Kontroller og rediger utkast'},
         {id:'approval', label:'Til godkjenning', unavailable: !saved || dirty || entryLocked || !!comparison},
         {id:'plan', label:'Dagen din'},
+        {id:'history', label:'Historikk'},
       ] as const;
       function navigate(page: typeof pages[number]['id']) {
         if (page === 'approval') { showApproval(); return; }
@@ -452,9 +453,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
         setRegistryNavigation(v => v + 1);
       }
       return <nav className="private-screen-nav" aria-label="Arbeidsrom">
-        <div className="workspace-tabs">{pages.map(page => <button key={page.id} disabled={locked || ('unavailable' in page && page.unavailable)}
-          aria-current={destination === page.id ? 'page' : undefined} onClick={() => navigate(page.id)}>{page.label}</button>)}</div>
-        <label className="workspace-menu">Side i arbeidsrommet<select aria-label="Side i arbeidsrommet" value={destination} disabled={locked}
+        <label className="workspace-menu"><span>Gå til:</span><select aria-label="Side i arbeidsrommet" value={destination} disabled={locked}
           onChange={event => navigate(event.target.value as typeof destination)}>
           {pages.map(page => <option key={page.id} value={page.id} disabled={'unavailable' in page && page.unavailable}>{page.label}</option>)}
         </select></label>
@@ -544,7 +543,7 @@ export function PrivateDrafts({ upload, request, mutation, dirtyChanged, setting
     {comparison && <section aria-label="Sammenlign versjoner"><h3>Lagret versjon {comparison.revision}</h3><p>Lokale endringer står i skjemaet. Last inn lagret versjon for å forkaste dem.</p><dl><dt>Tjenestedato</dt><dd>{comparison.draft.service_date ?? 'Ukjent'}</dd><dt>Vognløp</dt><dd>{comparison.draft.vehicle_duty ?? 'Ukjent'}</dd><dt>Sanntidsverdi</dt><dd>{comparison.draft.realtime_duty ?? 'Ukjent'}</dd><dt>Buss/vogn</dt><dd>{comparison.draft.physical_bus ?? 'Ukjent'}</dd></dl><ol>{comparison.draft.activities.map((activity, index) => <li key={activity.id}><dl><dt>Gjeldende vognløp</dt><dd>{effectiveDuty(comparison.draft, index) ?? 'Ukjent'} · sanntidsverdi {dutySuffix(effectiveDuty(comparison.draft, index)) ?? 'Ukjent'}</dd>{fields.map(([key, label]) => <div className="fact" key={key}><dt>{label}</dt><dd>{displayFact(key, activity[key]) ?? 'Ukjent'}</dd></div>)}</dl></li>)}</ol><button onClick={() => { if (window.confirm('Forkaste lokale endringer og laste lagret versjon?')) void reopen(comparison.id, true); }}>Last inn lagret versjon</button></section>}
     </div></fieldset>
     </section>
-    <PrivateConfirmation workspaceOpening={opening} resumePending={resumePending} resumeChecked={() => setResumePending(false)} sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
+    <PrivateConfirmation workspaceOpening={opening} resumePending={resumePending} resumeChecked={() => setResumePending(false)} sessionExpiresAt={sessionExpiresAt} registryOpen={setRegistryOpen} registryNavigation={registryNavigation} registryDirty={setRegistryDirty} screen={screen} showPlan={() => setScreen('plan')} showHistory={() => setScreen('history')} showPreparation={() => setScreen('upload')} editActivity={id => { setScreen('editor'); openActivity(id); }} saved={saved} clean={!dirty && !busy && !comparison && !draftExpired} request={request} mutation={mutation} expired={expired} suspended={suspended || routeLocked} lock={setConfirmationLocked} settingsBlocked={setConfirmationBlocked} workspaceVisible={workspaceVisible} />
     <PrivateTestTrip request={request} mutation={mutation} suspended={suspended} openingChanged={setTestTripOpening} enabled={workspaceVisible && (screen === 'upload' || screen === 'plan')}/>
   </div>;
 }

@@ -193,9 +193,8 @@ section[aria-label="Brukerinnstillinger"] h2:focus-visible { outline: 3px solid 
 .automatic-notice-facts { min-width: 0; padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
 .automatic-notice-facts p { white-space: pre-wrap; }
 
-.workspace-tabs { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .55rem; width: 100%; }
-.workspace-tabs button { margin: 0; padding-inline: .6rem; }
-.workspace-menu { display: none; }
+.workspace-menu { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-width: 100%; }
+.workspace-menu select { max-width: 100%; }
 .workday-heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
 .workday-heading h2 { margin-block: .4rem .15rem; }
 .workday-heading p { margin-block: .25rem; }
@@ -224,9 +223,6 @@ section[aria-label="Brukerinnstillinger"] h2:focus-visible { outline: 3px solid 
 .night .weather-icon, .night .weather-wind svg { color: #aab9c6; }
 .night .weather-icon.sun, .night .strong-wind { color: #e4be73; }
 @media (max-width: 700px), (orientation: landscape) and (max-height: 500px) and (max-width: 950px) {
-  .workspace-tabs { display: none; }
-  .workspace-menu { display: block; width: 100%; }
-  .workspace-menu select { display: block; margin-top: .25rem; max-width: 100%; }
 }
 @media (max-width: 700px) {
   .workday-heading { flex-wrap: wrap; gap: .4rem; }

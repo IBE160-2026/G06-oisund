@@ -60,6 +60,24 @@ def lookup(request, identifier, resource):
         return {'operation_id': row['id'], 'result': row['result']}
 
 
+def close_shift(conn, plan, action):
+    identifier = plan['id']
+    ending = conn.execute('SELECT clock_timestamp() AS now').fetchone()['now']
+    deadline = min(plan['expires_at'], plan['final_end'] + timedelta(days=7), ending + timedelta(days=7))
+    conn.execute('UPDATE workday_lifecycles SET state=%s,ended_at=%s,revision=2 WHERE workday_id=%s', (action, ending, identifier))
+    conn.execute('UPDATE workdays SET expires_at=%s WHERE id=%s', (deadline, identifier))
+    # Operation metadata follows current retention; immutable JSON stays historical.
+    for table in ['workday_operations', 'workday_start_operations', 'workday_bus_operations', 'workday_selection_operations', 'workday_outcome_operations', 'workday_close_operations']:
+        conn.execute('UPDATE ' + table + ' SET expires_at=LEAST(expires_at,%s) WHERE workday_id=%s', (deadline, identifier))
+    plan = {**plan, 'expires_at': deadline}
+    return plan
+
+
+def record_outcome(conn, identifier, activity_id, outcome):
+    conn.execute('INSERT INTO workday_outcomes(workday_id,activity_id,outcome) VALUES(%s,%s,%s) ON CONFLICT(workday_id,activity_id) DO UPDATE SET outcome=EXCLUDED.outcome', (identifier, activity_id, outcome))
+    conn.execute('INSERT INTO workday_outcome_revisions VALUES(%s,1) ON CONFLICT(workday_id) DO UPDATE SET revision=workday_outcome_revisions.revision+1', (identifier,))
+
+
 def save(request, identifier, body, close=False):
     resource = 'close' if close else 'outcome'
     digest = draft_storage.fingerprint(identifier, body.model_dump(mode='json'))
@@ -80,20 +98,12 @@ def save(request, identifier, body, close=False):
         if conn.execute('SELECT count(*) AS n FROM workday_' + resource + '_operations WHERE owner=%s AND expires_at > clock_timestamp()', (owner,)).fetchone()['n'] >= 2000:
             raise HTTPException(429, {'code': resource + '_receipt_capacity', 'message': 'For mange lagringsforsøk. Vent til tidligere planer utløper.'})
         if close:
-            ending = conn.execute('SELECT clock_timestamp() AS now').fetchone()['now']
-            deadline = min(plan['expires_at'], plan['final_end'] + timedelta(days=7), ending + timedelta(days=7))
-            conn.execute('UPDATE workday_lifecycles SET state=%s,ended_at=%s,revision=2 WHERE workday_id=%s', (body.action, ending, identifier))
-            conn.execute('UPDATE workdays SET expires_at=%s WHERE id=%s', (deadline, identifier))
-            # Operation metadata follows current retention; immutable JSON stays historical.
-            for table in ['workday_operations', 'workday_start_operations', 'workday_bus_operations', 'workday_selection_operations', 'workday_outcome_operations', 'workday_close_operations']:
-                conn.execute('UPDATE ' + table + ' SET expires_at=LEAST(expires_at,%s) WHERE workday_id=%s', (deadline, identifier))
-            plan = {**plan, 'expires_at': deadline}
+            plan = close_shift(conn, plan, body.action)
             result = LifecycleRecord(**workday_lifecycle_storage.current(conn, plan)).model_dump(mode='json')
         else:
             if str(body.activity_id) not in {member['id'] for member in plan['content']['activities']}:
                 raise HTTPException(422, 'Aktiviteten tilhører ikke planen.')
-            conn.execute('INSERT INTO workday_outcomes(workday_id,activity_id,outcome) VALUES(%s,%s,%s) ON CONFLICT(workday_id,activity_id) DO UPDATE SET outcome=EXCLUDED.outcome', (identifier, body.activity_id, body.outcome))
-            conn.execute('INSERT INTO workday_outcome_revisions VALUES(%s,1) ON CONFLICT(workday_id) DO UPDATE SET revision=workday_outcome_revisions.revision+1', (identifier,))
+            record_outcome(conn, identifier, body.activity_id, body.outcome)
             result = OutcomeRecord(**current(conn, plan)).model_dump(mode='json')
         accepted = conn.execute('INSERT INTO workday_' + resource + '_operations(id,owner,workday_id,payload_hash,result,expires_at) SELECT %s,%s,id,%s,%s,expires_at FROM workdays WHERE id=%s AND expires_at > clock_timestamp() RETURNING id',
                                 (body.operation_id, owner, digest, Jsonb(result), identifier)).fetchone()
