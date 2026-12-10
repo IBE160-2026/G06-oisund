@@ -59,3 +59,31 @@ Frontendbygget `main-DoHRaJNH.js`, 68 bevegelsestester, 61 veg-/trasétester, 8 
 | AC-10 | All included views meet applicable IR-01 text/non-text/focus rules in manual Day/Night; keyboard navigation and tablet/PC layouts remain usable with long names and errors. | Actual rendered measurements and recorded browser/device observations. No PDF/Auto/GPS pass claimed. |
 | AC-11 | A fresh local setup runs the real frontend/API/PostgreSQL path using fictional fixtures without API keys, private data or live feeds; demo reset is repeatable and isolated. | Executed README procedure, restart/persistence evidence and test output. Dependency downloads may be needed at setup; normal demo runtime does not require external services. |
 | AC-12 | Delivered functionality, deferred requirements, failed/not-run tests and AI-assisted decisions are traceable from brief to new stories and evidence. | Delivery matrix and concise development/reflection log. |
+
+## 2026-12-10 kl. 17:29 — Jonas Øisund
+
+### Oppgave
+
+Avstem lokalt feltarbeid, rett bekreftede feil innenfor funksjonsfrysen for 2.1.1, verifiser den ordinære brukerflyten og klargjør grenen for merge til `main`.
+
+### Plan
+
+- Sammenlign `field-next-20261210`, feltutrullingene og referansene fra GitHub. Kjør eksisterende bevegelsesprøver og bygg før endringer.
+- Gjenskap avvik med syntetiske spor i ordinær kjøring og testtur. Prøv README med ny PostgreSQL, Eksempel 3 og ekte API. Kjør nettleser, backend og kontrollert gjenoppretting i separate testmiljøer.
+
+### Resultat
+
+Ved start var `origin/main` på `775361a` og grenens upstream på `0c1a7c7`. `HEAD` på `7e77541` inneholdt sju lokale commits i tillegg til upstream, inkludert `9305846`, `8e5f59f`, `46c1cb6`, `e885fa2` og `9813883`. Den andre feltutsjekken stod rent på `e885fa2`. Separat arbeid i 413-arbeidstreet og de løpende notatene i 979-loggen ble bevart i de respektive arbeidskopiene. De lokale testtilleggene for aktivitetsvalg og nedtelling inngår i leveransen.
+
+`557d650` hindrer ankomst i den gjenskapte parallellvegprøven med 15 m GPS-usikkerhet og 20 m sideavstand. Testtur beholder vegmatching og GPS-vakt når en ankomst lagres. Et eksplisitt rutevalg fra foreldet kilde blir uverifisert. README og avspillingen følger tomkjøringen fra Garasje Gimle før første passasjertur. `45bd0c9` korrigerer gjenoppretting slik at den sesjonsbundne kjørepekeren kan falle bort med sesjonen uten å endre fingeravtrykket for forretningsdata. Samme commit oppdaterer daterte varselfixturer og grenseprøvene for historikkens listesøk.
+
+- TypeScript/Vite, JavaScript-syntaks og `git diff --check` bestod. De 68 deterministiske bevegelsesprøvene, seks feltprøver i Chromium og 34 Chromium-prøver av nettbrettinngangen bestod.
+- 117 målrettede backendprøver bestod med seks miljøavhengige skips. Den separate fiktive API- og PDF-pakken bestod alle 113 prøver. Den innledende brede kjøringen ga 929 bestått, 15 skips og 26 feil. Den kjørte vurderingsprøver i feil container og delte privat testmiljø med nettleserprøver. 47 omprøver av tilgang, historikkfrister, varsler og gjenoppretting bestod sekvensielt etter rettelsene. Prøven for foreldet kildevalg bestod i det målrettede utvalget.
+- README startet fra ren klone med nye PostgreSQL-volumer. Eksempel 1–8 ga 57 av 57 rutetreff. Eksempel 3 ga begge riktige turer på linje 28. Etter tomkjøringen gikk tur 1010 gjennom Solligården, Forsvarsmuseet og Durmålselva med simulert GPS. Alle seks aktivitetsrader lot seg åpne, og turen og siste stopp ble bevart ved retur til kjørevisningen. Tre syntetiske planer var tilgjengelige i databasen etter stopp og omstart av det første README-miljøet.
+- Nettleserprøven av siste tomkjøring dekket avbrutt bekreftelse, mistet svar og nytt forsøk. PostgreSQL viste to utførte kjøreetapper og uregistrert instruktørarbeid. Skiftet kunne åpnes i Historikk. Målrettede backendprøver dekket også senere passasjertur og avslutning med instruktørarbeid etter siste kjøring.
+- Lenovo TB361FU lastet det lokale bygget i Brave. Innlogging og PDF-import med to rutetreff bestod. Enhetsprøven nådde buss- og skiftstartskjermen og stanset før bekreftet skiftstart.
+
+### Åpne punkter
+
+- Oppdater den eldre nettleserpakken for aktivitetsvalg og de to fullflytprøvene. Den brede omprøvingen stoppet blant annet på kontroller som også er borte fra brukerflyten på `775361a`. Hold denne dekningen åpen for de berørte AC-ene.
+- Fullfør retest på buss og installert Android-app som oppført ovenfor. Templarheimen på linje 20, E8/Innlandsvegen, Evjenvegen og Rideskolen krever GPS-spor og faktiske forhold. Lokale simuleringer kvalifiserer kodeflyten.

@@ -170,3 +170,4 @@ Manuell 12.1-sjekkliste A–F er bestått27.10.2026 på Jonas_desktop, Brave pri
 
 - [ ] 2026-12-10 [Feltversjon for neste prøve](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) - Kvalifiser feltkandidaten med isolert PostgreSQL, ordinær nettleserflyt og releaseprøver for alle 12 akseptansekriterier. Bekreft faktisk serverbygg og PWA etter utrulling.
 - [ ] 2026-12-10 [Feltversjon for neste prøve](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) - Retest appbytte ved Templarheimen, Evjenvegens skilting på begge sider av m2160, E8-overganger og 550 ved Rideskolen. Registrer bygg-ID og skjermhold i installert Android-app.
+- [ ] 2026-12-10 [Feltversjon for neste prøve](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Oppdater de eldre nettleserprøvene for aktivitetsvalg og fullflyt til gjeldende Dagen din. De nyere prøvene dekker aktivitetsvalg, gjenopptak, mistet svar og Historikk.
