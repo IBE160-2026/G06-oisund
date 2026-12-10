@@ -73,15 +73,9 @@ def collect(*replies):
 
 
 def planned(client, users, when=23, account=0):
-    assert login(client, users, account).status_code == 200
-    value = facts()
-    value['service_date'] = f'2026-11-{when:02d}'
     start, end = EVENING if when == 23 else MORNING
-    value['activities'][0].update(start=start, end=end, line='20' if when == 23 else '24')
-    draft, _, body = prepare(client, value)
-    accepted = confirm(client, draft, body)
-    assert accepted.status_code == 200, accepted.text
-    return accepted.json()
+    return workday_with_dated_fixture(client, users, f'2026-11-{when:02d}', start, end,
+                                      line='20' if when == 23 else '24', account=account)
 
 
 def get(client, plan, cursor=None):
@@ -108,8 +102,8 @@ def save(client, plan, op):
     return client.post(path(plan) + '/review', headers=headers(client), json=op)
 
 
-def workday_with_dated_fixture(client, users, service_date, start, end, line='24'):
-    assert login(client, users).status_code == 200
+def workday_with_dated_fixture(client, users, service_date, start, end, line='24', account=0):
+    assert login(client, users, account).status_code == 200
     oslo = ZoneInfo('Europe/Oslo')
     tomorrow = datetime.now(oslo).date() + timedelta(days=1)
     value = facts()
@@ -433,9 +427,12 @@ def test_dated_stop_review_preserves_scope_and_explicit_choice(client, users, fi
 
 def test_private_replay_revision_isolation_manual_and_expiry(client, users, fixture_feed):
     plan = planned(client, users, 24)
+    valid_until = (datetime.now(ZoneInfo('Europe/Oslo')).date() + timedelta(days=1)).isoformat()
     sms = {'title': 'Syntetisk SMS', 'line_tags': ['24'], 'description': 'Original SMS og korreksjon',
-           'source_note': 'Sjekket manuelt', 'valid_until': '2026-11-29T23:59:59+01:00'}
-    record = manual_send(client, {'operation_id': str(uuid4()), 'expected_revision': 0, 'content': sms}).json()['result']
+           'source_note': 'Sjekket manuelt', 'valid_until': valid_until}
+    created = manual_send(client, {'operation_id': str(uuid4()), 'expected_revision': 0, 'content': sms})
+    assert created.status_code == 200, created.text
+    record = created.json()['result']
     checked = manual_send(client, {'operation_id': str(uuid4()), 'expected_revision': 1}, record['id'], 'check').json()['result']
     ended = manual_send(client, {'operation_id': str(uuid4()), 'expected_revision': 2}, record['id'], 'end').json()['result']
     assert ended['checked_at'] == checked['checked_at'] and ended['status'] == 'ended_manually'

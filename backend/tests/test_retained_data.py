@@ -128,6 +128,11 @@ def test_notice_late_acceptance_rolls_back_payload_revision_deadline_receipts(cl
             assert conn.execute('SELECT * FROM notice_creation_admissions WHERE id=%s', (body['operation_id'],)).fetchone() == before_admission
 
 
+def selects_list_rows(query, table):
+    return (f'FROM {table} WHERE owner=' in query
+            or table == 'workdays' and 'FROM workdays w LEFT JOIN workday_lifecycles' in query)
+
+
 @pytest.mark.parametrize('kind', ['draft-list', 'draft-detail', 'day-list', 'notice-detail', 'reader'])
 def test_delayed_reads_exclude_retention_crossed_before_final_authority(client, users, monkeypatch, kind):
     draft, plan = opened(client, users)
@@ -146,7 +151,8 @@ def test_delayed_reads_exclude_retention_crossed_before_final_authority(client, 
             result = self.conn.execute(query, params)
             # For details, the first live test succeeds before the boundary;
             # final authorization must subsequently reject the captured row.
-            selected = 'FROM '+table+' WHERE owner=' in query if kind.endswith('list') or kind=='reader' else (' AS live' in query and query.startswith('SELECT %s'))
+            selected = (selects_list_rows(query, table) if kind.endswith('list') or kind == 'reader'
+                        else ' AS live' in query and query.startswith('SELECT %s'))
             if selected and not self.delayed:
                 self.delayed = True
                 self.conn.execute('SELECT pg_sleep(0.25)')
@@ -191,7 +197,7 @@ def test_late_expiry_keeps_pagination_scan_continuation(client, users, monkeypat
         def __init__(self, conn): self.conn = conn
         def execute(self, query, params=None):
             result = self.conn.execute(query, params)
-            if 'FROM '+table+' WHERE owner=' in query:
+            if selects_list_rows(query, table):
                 rows = result.fetchall()
                 selected = [row['id'] for row in rows if row['id'] in doomed]
                 if selected:
