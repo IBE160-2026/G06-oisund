@@ -320,3 +320,48 @@ def test_populated_pre010_upgrade_preserves_every_fact_first_start_receipt_and_d
         for table in ['workday_outcomes', 'workday_outcome_revisions', 'workday_outcome_operations', 'workday_close_operations']:
             assert conn.execute('SELECT count(*) AS n FROM ' + table).fetchone()['n'] == 0
         conn.execute('DROP SCHEMA ' + schema + ' CASCADE')
+
+
+@pytest.mark.parametrize('later_driving', [None, 'trip', 'deadhead'])
+def test_field_finish_records_driving_once_and_closes_only_after_last_leg(client, users, later_driving):
+    assert login(client, users).status_code == 200
+    value = facts()
+    first = value['activities'][0]
+    instructor = {**first, 'id': str(uuid4()), 'type': 'Instruktør',
+                  'start': '2031-01-02T11:00+01:00', 'end': '2031-01-02T17:00+01:00'}
+    value['activities'].append(instructor)
+    if later_driving:
+        last = {**first, 'id': str(uuid4()), 'type': later_driving,
+                'start': '2031-01-02T17:00+01:00', 'end': '2031-01-02T18:00+01:00'}
+        value['activities'].append(last)
+    draft, _, decisions = prepare(client, value)
+    accepted = confirm(client, draft, decisions)
+    assert accepted.status_code == 200
+    plan = accepted.json()
+    start(client, plan)
+    first_selection = {'activity_id': first['id'], 'selection_revision': 0}
+    assert send(client, plan, 'driving-trip', first_selection).status_code == 200
+    finish_first = {'activity_id': first['id'], 'selection_revision': 1}
+    close_first = {**finish_first, 'close_shift': True}
+    if later_driving:
+        assert send(client, plan, 'driving-trip/finish', close_first).status_code == 422
+        assert read(client, plan)['outcomes']['revision'] == 0
+        for _ in range(2):
+            assert send(client, plan, 'driving-trip/finish', finish_first).status_code == 200
+        assert read(client, plan)['lifecycle']['state'] == 'active'
+        assert send(client, plan, 'driving-trip', {'activity_id': last['id'], 'selection_revision': 1}).status_code == 200
+        close_final = {'activity_id': last['id'], 'selection_revision': 2, 'close_shift': True}
+    else:
+        close_final = close_first
+    for _ in range(2):
+        result = send(client, plan, 'driving-trip/finish', close_final)
+        assert result.status_code == 200 and result.json()['shift_closed'] is True
+    recap = read(client, plan)
+    assert recap['lifecycle']['state'] == 'ended'
+    assert recap['outcomes']['revision'] == (2 if later_driving else 1)
+    statuses = {item['activity_id']: item['outcome'] for item in recap['outcomes']['outcomes']}
+    assert statuses[first['id']] == 'completed' and statuses[instructor['id']] == 'unregistered'
+    if later_driving:
+        assert statuses[last['id']] == 'completed'
+    summary = next(item for item in client.get('/workdays').json()['workdays'] if item['id'] == plan['id'])
+    assert summary['state'] == 'ended'

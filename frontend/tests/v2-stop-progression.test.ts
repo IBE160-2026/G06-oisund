@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import { proposeStop, readStopProjection, type SavedStopAnchor, type StopRoute } from '../src/positionAnchorClient.ts';
 import { StopProgression, StopRecovery, type StopCall } from '../src/stopProgression.ts';
 import type { PositionFix } from '../src/positionSource.ts';
+import { X32, X43 } from './field-route-fixture.ts';
+import { X43_INBOUND_PATHS } from './field-x43-paths.ts';
+import { distanceMetres } from '../src/positionSource.ts';
 
 const base = Date.parse('2026-11-02T23:24:00+01:00');
 const point = (latitude: number, longitude: number) => ({
@@ -37,6 +40,58 @@ test('recovery requires a fresh unambiguous series and does not retarget a repea
 function publish(engine: StopProgression, sample: PositionFix) {
   return engine.receive(sample, sample.receivedMonoMs);
 }
+
+test('dated X43 follows the actual bridge and the Planetariet departure, including after reopen', () => {
+  const calls: StopCall[] = X43.map(([name, quay_id, stop_place_id, [latitude, longitude]], index) => ({
+    position: index + 1, occurrence_id: 'official-' + index, name, stop_place_id, quay_id,
+    coordinates: point(latitude, longitude), arrival: null, departure: null, coordinate_issue: null,
+    path_from_previous: X43_INBOUND_PATHS[name as keyof typeof X43_INBOUND_PATHS],
+  }));
+  const finland = calls.findIndex(item => item.name === 'Finland');
+  let tracker = new StopProgression(calls);
+  tracker.choose(calls[finland].occurrence_id, base, 0);
+  tracker.bind(1);
+  let time = 30_000;
+  const run = (index: number, coldRecovery?: StopRecovery) => {
+    const destination = calls[index];
+    const from = calls[index - 1].coordinates!, to = destination.coordinates!;
+    const path = [[from.latitude, from.longitude], ...destination.path_from_previous!,
+      [to.latitude, to.longitude]] as const;
+    let firstNear: number | undefined;
+    let recoveryTime: number | undefined;
+    for (let i = 1; i < path.length; i++) {
+      const [latitude, longitude] = path[i - 1];
+      const [endLat, endLon] = path[i];
+      const length = distanceMetres({latitude, longitude}, {latitude: endLat, longitude: endLon});
+      const steps = Math.ceil(length / 11);
+      for (let j = 1; j <= steps; j++) {
+        const part = j / steps;
+        time += 1000;
+        const sample = fix(time, latitude + part * (endLat - latitude), longitude + part * (endLon - longitude),
+          {accuracyM: 1});
+        publish(tracker, sample);
+        if (coldRecovery) {
+          if (distanceMetres(sample, to) + sample.accuracyM <= 45) firstNear ??= time;
+          const match = coldRecovery.locate(calls, calls[index - 1].position, sample);
+          if (match?.atStop && match.call === destination) recoveryTime ??= time;
+        }
+      }
+    }
+    assert.equal(tracker.read().estimate?.occurrenceId, destination.occurrence_id, destination.name!);
+    if (coldRecovery) {
+      assert.ok(firstNear !== undefined && recoveryTime !== undefined);
+      assert.ok(recoveryTime - firstNear < 6000, 'Recovery must qualify Planetariet on approach, even without a dwell');
+    }
+  };
+  run(finland + 1);
+  run(finland + 2);
+  run(finland + 3, new StopRecovery());
+  const saved = tracker.read().estimate!;
+  tracker = new StopProgression(calls);
+  tracker.restore(saved, time);
+  tracker.bind(1);
+  run(finland + 4);
+});
 function approach(engine: StopProgression, time: number, from: Letter, to: Letter, generation = 1) {
   const segment = [0.68, 0.89, 1];
   return segment.map((part, index) => publish(engine, fix(time + index * 4000,
@@ -88,6 +143,139 @@ test('a steady one-fix-per-second approach retains enough evidence to advance', 
       points.B.longitude + f * (points.C.longitude - points.B.longitude)));
   }
   assert.equal(engine.read().estimate?.occurrenceId, 'A-o3');
+});
+
+test('the selected leg survives a junction queue and one stray fix, then recovers after a wrong exit', () => {
+  const xy = (east: number, north = 0) => [north / 111_195, east / 111_195] as const;
+  const from = {...call('junction', 1, 'B'), coordinates: point(...xy(0))};
+  const to = {...call('junction', 2, 'C'), coordinates: point(...xy(130, 250)),
+    path_from_previous: [xy(0), xy(100), xy(118, 11), xy(130, 32), xy(130, 250)]};
+  const calls = [from, to];
+  const engine = new StopProgression(calls);
+  engine.restore({occurrenceId: from.occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+  engine.bind(1);
+  const recovery = new StopRecovery();
+  let ms = 0;
+  const sample = (east: number, north = 0) => {
+    const raw = fix(ms += 1_000, ...xy(east, north), {accuracyM: 3});
+    assert.equal(publish(engine, raw), null);
+    return recovery.locate(calls, from.position, raw);
+  };
+  for (const east of [40, 55, 70, 85, 100, 100, 100]) sample(east);
+  assert.equal(engine.supportsTravel(), true);
+  assert.equal(recovery.betweenStops, true);
+  for (const [east, north] of [[100, 0], [110, 6], [118, 11], [126, 22], [130, 32], [130, 39]]) {
+    assert.deepEqual(sample(east, north), {call: from, atStop: false});
+    assert.equal(engine.supportsTravel(), true);
+  }
+  // This fix still fits the route and the speed envelope, but it cannot
+  // establish a new minimum offset unless the next fix corroborates it.
+  assert.deepEqual(sample(130, 79), {call: from, atStop: false});
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual(sample(130, 39), {call: from, atStop: false});
+    assert.equal(engine.supportsTravel(), true);
+  }
+  assert.deepEqual(sample(88, 39), {call: from, atStop: false});
+  assert.deepEqual(sample(130, 39), {call: from, atStop: false});
+  for (const [index, east] of [165, 175, 185, 195].entries()) {
+    const match = sample(east, 44);
+    assert.equal(engine.supportsTravel(), index < 3);
+    assert.equal(match?.atStop, index < 3 ? false : undefined);
+  }
+  assert.equal(engine.read().reason, 'reanchor');
+  for (const [east, north] of [[170, 51], [150, 61], [131, 73], [130, 83], [130, 94], [130, 105], [130, 116], [130, 127], [130, 138]]) {
+    assert.notEqual(sample(east, north)?.atStop, true);
+  }
+  assert.equal(recovery.betweenStops, true);
+  assert.equal(engine.read().estimate?.occurrenceId, from.occurrence_id);
+});
+
+test('motion and a dwell on a parallel street cannot record a stop on the selected route', () => {
+  const xy = (east: number, north = 0) => [north / 111_195, east / 111_195] as const;
+  const from = {...call('parallel', 1, 'B'), coordinates: point(...xy(0))};
+  const to = {...call('parallel', 2, 'C'), coordinates: point(...xy(220)), path_from_previous: [xy(0), xy(220)]};
+  const calls = [from, to];
+  for (const accuracyM of [3, 15]) {
+    const engine = new StopProgression(calls);
+    engine.restore({occurrenceId: from.occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+    engine.bind(1);
+    const recovery = new StopRecovery();
+    for (const [index, east] of [115, 135, 155, 175, 195, 215, 220, 220, 220, 220, 220, 220, 220, 220].entries()) {
+      const raw = fix((index + 1) * 1_000, ...xy(east, 20), {accuracyM});
+      assert.equal(publish(engine, raw), null, `progression with ${accuracyM} m accuracy`);
+      assert.notEqual(recovery.locate(calls, from.position, raw)?.atStop, true, `recovery with ${accuracyM} m accuracy`);
+    }
+    assert.equal(engine.read().estimate?.occurrenceId, from.occurrence_id);
+  }
+});
+
+const localPoint = (east: number, north = 0) => [north / 111_195, east / 111_195] as const;
+const localFix = (time: number, east: number, north = 0) => fix(time, ...localPoint(east, north), {accuracyM: 3});
+
+function trackingLeg(end: readonly [number, number], path: readonly (readonly [number, number])[]) {
+  const from = {...call('local', 1, 'B'), coordinates: point(...localPoint(0))};
+  const to = {...call('local', 2, 'C'), coordinates: point(...localPoint(...end)),
+    path_from_previous: path.map(([east, north]) => localPoint(east, north))};
+  const calls = [from, to];
+  const engine = new StopProgression(calls);
+  engine.restore({occurrenceId: from.occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+  engine.bind(1);
+  return {from, to, calls, engine};
+}
+
+test('a nearby forward fold cannot establish the anchored leg at an impossible offset', () => {
+  const {engine} = trackingLeg([100, 100], [[0, 0], [400, 0], [400, 8], [120, 8], [100, 100]]);
+  publish(engine, localFix(1000, 130));
+  publish(engine, localFix(2000, 145));
+  publish(engine, localFix(3000, 160, 8));
+  assert.equal(engine.supportsTravel(), false);
+  for (const [index, east] of [165, 180, 195, 210].entries()) publish(engine, localFix(4000 + index * 1000, east));
+  assert.equal(engine.read().reason, 'tracking');
+  assert.equal(engine.supportsTravel(), true);
+});
+
+test('three contradictory half-second fixes do not confirm a deviation', () => {
+  const {engine} = trackingLeg([500, 0], [[0, 0], [500, 0]]);
+  for (const ms of [1000, 1500, 2000, 2500]) {
+    publish(engine, localFix(ms, 150, 60));
+    assert.equal(engine.read().reason, 'tracking');
+  }
+  publish(engine, localFix(3000, 150, 60));
+  assert.equal(engine.read().reason, 'reanchor');
+});
+
+test('recovered travel expires at an endpoint if the bus misses the platform', () => {
+  const {from, calls} = trackingLeg([220, 60], [[0, 0], [220, 0]]);
+  const recovery = new StopRecovery();
+  for (const [index, east] of [70, 85, 100, 115, 130, 145, 160].entries()) {
+    recovery.locate(calls, from.position, localFix(index * 1000, east));
+  }
+  assert.equal(recovery.betweenStops, true);
+  for (const [index, east] of [175, 190, 205, 220, 235, 250].entries()) {
+    assert.notEqual(recovery.locate(calls, from.position, localFix(7000 + index * 1000, east))?.atStop, true);
+  }
+  assert.equal(recovery.betweenStops, false);
+});
+
+test('a cold jump to a platform cannot start its arrival dwell', () => {
+  const {from, to, calls} = trackingLeg([220, 0], [[0, 0], [220, 0]]);
+  const recovery = new StopRecovery();
+  recovery.locate(calls, from.position, localFix(0, 100));
+  for (const ms of [1000, 4000, 7000]) assert.equal(recovery.locate(calls, from.position, localFix(ms, 220)), undefined);
+  assert.deepEqual(recovery.locate(calls, from.position, localFix(10000, 220)), {call: to, atStop: true});
+});
+
+test('arrival requires the destination side of a folded leg and accepts a 15 m offset platform', () => {
+  const {from, to, calls, engine} = trackingLeg([175, 20], [[0, 0], [400, 0], [400, 100], [160, 100], [160, 20]]);
+  const recovery = new StopRecovery();
+  for (const [index, east] of [100, 115, 130, 145, 160, 175, 175, 175, 175, 175, 175, 175, 175].entries()) {
+    const raw = localFix((index + 1) * 1000, east);
+    assert.equal(publish(engine, raw), null);
+    assert.notEqual(recovery.locate(calls, from.position, raw)?.atStop, true);
+  }
+  const atPlatform = new StopRecovery();
+  for (const ms of [0, 3000]) assert.equal(atPlatform.locate(calls, from.position, localFix(ms, 175, 20)), undefined);
+  assert.deepEqual(atPlatform.locate(calls, from.position, localFix(6000, 175, 20)), {call: to, atStop: true});
 });
 
 test('a late callback cannot resume 3→6 and correction resists a contradictory early fix', () => {
@@ -211,5 +399,142 @@ test('dated city stop projections allow only the published, pinned NSR archives'
     value.source.source_url.replace('marduk-production', 'other-bucket')]) {
     value.source.source_url = url;
     assert.throws(() => readStopProjection(value, auth));
+  }
+});
+
+test('GPS can identify every unique occurrence and preview an approaching segment without claiming an arrival', () => {
+  const calls = ['B', 'C', 'D', 'E', 'F', 'G'].map((letter, index) => call('field', index + 1, letter as Letter));
+  for (const stop of calls) {
+    const recovery = new StopRecovery();
+    const at = (ms: number) => fix(ms, stop.coordinates!.latitude, stop.coordinates!.longitude);
+    assert.equal(recovery.locate(calls, 0, at(0)), undefined);
+    assert.equal(recovery.locate(calls, 0, at(3000)), undefined);
+    assert.deepEqual(recovery.locate(calls, 0, at(6000)), {call: stop, atStop: true});
+  }
+
+  const recovery = new StopRecovery();
+  const from = points.E, to = points.F;
+  for (const [index, ratio] of [0.35, 0.5, 0.65].entries()) {
+    const reading = recovery.locate(calls, 1, fix(index * 4000,
+      from.latitude + ratio * (to.latitude - from.latitude),
+      from.longitude + ratio * (to.longitude - from.longitude)));
+    assert.deepEqual(reading, index === 2 ? {call: calls[3], atStop: false} : undefined);
+  }
+  assert.equal(recovery.locate(calls, 5, fix(12000, from.latitude, from.longitude)), undefined);
+});
+
+const datedCalls = (code: string, rows: typeof X32 | typeof X43): StopCall[] =>
+  rows.map(([name, quay_id, stop_place_id, [latitude, longitude]], index) => ({
+    name, quay_id, stop_place_id, position: index + 1, occurrence_id: code + '-' + (index + 1),
+    coordinates: point(latitude, longitude), coordinate_issue: null, arrival: null, departure: null,
+  }));
+
+test('dated X43 requalifies the Planetariet approach after a detour without recording an arrival', () => {
+  const calls = datedCalls('X43', X43).map(call => ({...call, path_from_previous: X43_INBOUND_PATHS[call.name!]}));
+  const target = calls.find(call => call.name === 'UiT/Planetariet')!;
+  const from = calls[calls.indexOf(target) - 1];
+  const lastArrival = calls[calls.indexOf(from) - 1];
+  const path = target.path_from_previous;
+  const legs = path.slice(1).map(([latitude, longitude], index) => {
+    const [fromLat, fromLon] = path[index];
+    return {fromLat, fromLon, latitude, longitude, length: distanceMetres({latitude, longitude}, {latitude: fromLat, longitude: fromLon})};
+  });
+  const leg = legs.reduce((longest, candidate) => candidate.length > longest.length ? candidate : longest);
+  const sample = (ms: number, part: number) => fix(ms,
+    leg.fromLat + part * (leg.latitude - leg.fromLat), leg.fromLon + part * (leg.longitude - leg.fromLon), {accuracyM: 1});
+  const first = sample(4000, .35);
+  const recovery = new StopRecovery();
+  assert.equal(recovery.locate(calls, lastArrival.position, {...first, acquiredAt: base, latitude: first.latitude + .005}), undefined);
+  assert.equal(recovery.locate(calls, lastArrival.position, first), undefined);
+  const step = 15 / leg.length;
+  assert.equal(recovery.locate(calls, lastArrival.position, sample(7100, .35 + step)), undefined);
+  assert.equal(recovery.locate(calls, lastArrival.position, sample(10200, .35 + 2 * step)), undefined);
+  const stopped = sample(13300, .35 + 3 * step);
+  assert.deepEqual(recovery.locate(calls, lastArrival.position, stopped), {call: from, atStop: false});
+  for (let ms = 16400; ms < 50000; ms += 3100) {
+    assert.deepEqual(recovery.locate(calls, lastArrival.position, sample(ms, .35 + 3 * step)), {call: from, atStop: false});
+  }
+  assert.equal(recovery.locate(calls, lastArrival.position, sample(61000, .35 + 2 * step)), undefined);
+  assert.equal(recovery.betweenStops, false);
+});
+
+test('recovered travel yields to competing ordered motion or an unrelated platform', () => {
+  const xy = (east: number, north = 0) => [north / 111195, east / 111195] as const;
+  const place = (position: number, east: number, north = 0, path_from_previous?: StopCall['path_from_previous']) => ({
+    ...call('ambiguity', position, 'B'), quay_id: `Q-${position}`, stop_place_id: `SP-${position}`,
+    coordinates: point(...xy(east, north)), path_from_previous,
+  });
+  const from = place(1, 0);
+  const to = place(2, 1000, 0, [xy(0), xy(1000)]);
+  const crossing = place(3, 200, 150);
+  const rejoin = place(4, 900, 150, [xy(200, 150), xy(400), xy(700), xy(900, 150)]);
+  const sample = (east: number, ms: number) => fix(ms, ...xy(east), {accuracyM: 1});
+  const recover = (calls: StopCall[]) => {
+    const tracker = new StopRecovery();
+    tracker.locate(calls, 1, sample(180, 0));
+    tracker.locate(calls, 1, sample(205, 3100));
+    assert.deepEqual(tracker.locate(calls, 1, sample(230, 6200)), {call: from, atStop: false});
+    return tracker;
+  };
+  const competing = [from, to, crossing, rejoin];
+  const tracker = recover(competing);
+  tracker.locate(competing, 1, sample(380, 11200));
+  tracker.locate(competing, 1, sample(430, 14300));
+  tracker.locate(competing, 1, sample(465, 17400));
+  assert.equal(tracker.locate(competing, 1, sample(505, 20500)), undefined);
+  assert.equal(tracker.betweenStops, false);
+
+  const platform = [from, to, place(3, 315, 20)];
+  const later = recover(platform);
+  assert.equal(later.locate(platform, 1, sample(315, 9300)), undefined);
+  assert.equal(later.betweenStops, false);
+});
+
+test('dated X32 and X43 variants qualify each unambiguous occurrence from a start anywhere', () => {
+  for (const [code, rows, ambiguous] of [['X32', X32, [17, 30]], ['X43', X43, []]] as const) {
+    const calls = datedCalls(code, rows);
+    for (const stop of calls) {
+      const recovery = new StopRecovery();
+      const samples = [0, 3100, 6200].map(ms =>
+        recovery.locate(calls, 0, fix(ms, stop.coordinates!.latitude, stop.coordinates!.longitude, {accuracyM: 1})));
+      assert.equal(samples[0], undefined);
+      assert.equal(samples[1], undefined);
+      assert.equal(samples[2]?.call, (ambiguous as readonly number[]).includes(stop.position) ? undefined : stop);
+    }
+  }
+});
+
+test('dated X43 finds UiT/Planetariet after Bo-i-Nord; X32 finds Grevlingvegen between stops', () => {
+  const x43 = datedCalls('X43', X43);
+  const planetarium = x43[18].coordinates!;
+  const x43Recovery = new StopRecovery();
+  const hold = [0, 3100, 6200].map(ms =>
+    x43Recovery.locate(x43, 17, fix(ms, planetarium.latitude, planetarium.longitude, {accuracyM: 1})));
+  assert.deepEqual(hold[2], {call: x43[18], atStop: true});
+
+  const x32 = datedCalls('X32', X32);
+  const x32Recovery = new StopRecovery();
+  const from = x32[24].coordinates!, to = x32[25].coordinates!;
+  const moving = [0.3, 0.45, 0.6].map((part, i) => x32Recovery.locate(x32, 23, fix(i * 4000,
+    from.latitude + part * (to.latitude - from.latitude),
+    from.longitude + part * (to.longitude - from.longitude), {accuracyM: 1})));
+  assert.deepEqual(moving[2], {call: x32[24], atStop: false});
+  assert.equal(x32[moving[2]!.call.position].name, 'Grevlingvegen');
+
+  for (const [calls, start, end] of [[x43, 19, 21], [x32, 26, 28]] as const) {
+    const engine = new StopProgression(calls);
+    engine.restore({occurrenceId: calls[start - 1].occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+    engine.bind(1);
+    let time = 0;
+    for (let current = start; current < end; current++) {
+      const a = calls[current - 1].coordinates!, b = calls[current].coordinates!;
+      let last;
+      for (const part of [0.52, 0.75, 1]) {
+        time += 4000;
+        last = publish(engine, fix(time, a.latitude + part * (b.latitude - a.latitude),
+          a.longitude + part * (b.longitude - a.longitude), {accuracyM: 1}));
+      }
+      assert.equal(last?.occurrenceId, calls[current].occurrence_id);
+    }
   }
 });

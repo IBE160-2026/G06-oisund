@@ -7,11 +7,12 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 
 from . import draft_storage, route_reference_storage as routes, workday_storage
+from .route_catalogue import LINE_CODE_PATTERN
 from .private_storage import database
 
 router = APIRouter()
 Revision = Annotated[int, Query(ge=1)]
-LineCode = Annotated[str, Query(pattern=r'^(?:X?[0-9]{2}|26B|413)$')]
+LineCode = Annotated[str, Query(pattern=LINE_CODE_PATTERN)]
 JourneyId = Annotated[str, Query(pattern=r'^TRO:ServiceJourney:[A-Za-z0-9_./-]{1,200}$')]
 SourceDigest = Annotated[str, Query(pattern=r'^[a-f0-9]{64}$')]
 

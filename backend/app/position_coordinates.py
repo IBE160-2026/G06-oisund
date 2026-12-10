@@ -7,7 +7,7 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 
-from . import quay_catalogue, route_source
+from . import quay_catalogue, route_catalogue, route_geometry, route_source
 from .draft_storage import fingerprint
 
 
@@ -211,7 +211,36 @@ def call_time(raw):
     return {key: raw.get(key) if instant(raw.get(key)) else None for key in ('utc', 'calendar_time')}
 
 
-def view(reference, activity_id, catalogue_data=None):
+def attach_paths(calls, paths):
+    if not paths:
+        return
+    path_points = 0
+    for previous, current in zip(calls, calls[1:]):
+        path = paths.get(current['occurrence_id'])
+        if route_geometry.bounds_path(path, previous['coordinates'], current['coordinates']):
+            path_points += len(path)
+            current['path_from_previous'] = path
+    if path_points > route_geometry.MAX_ROUTE_PATH_POINTS:
+        for call in calls:
+            call.pop('path_from_previous', None)
+        return
+    for previous, current, following in zip(calls, calls[1:], calls[2:]):
+        # A misplaced shared join fails both individual path checks.
+        if 'path_from_previous' in current or 'path_from_previous' in following:
+            continue
+        pair = route_geometry.recover_joined_paths(
+            paths.get(current['occurrence_id']), paths.get(following['occurrence_id']),
+            previous['coordinates'], current['coordinates'], following['coordinates'],
+        )
+        if pair is None:
+            continue
+        pair_points = len(pair[0]) + len(pair[1])
+        if path_points + pair_points <= route_geometry.MAX_ROUTE_PATH_POINTS:
+            current['path_from_previous'], following['path_from_previous'] = pair
+            path_points += pair_points
+
+
+def view(reference, activity_id, catalogue_data=None, *, conn=None):
     if not reference:
         return {'route': None, 'calls': [], 'reason': 'route-missing', 'source': None}
     start, end, calls = (reference.get(key) for key in ('start_position', 'end_position', 'calls'))
@@ -262,12 +291,16 @@ def view(reference, activity_id, catalogue_data=None):
                  source_version=version if bounded_text(version) else None,
                  basis=fingerprint(activity_id, reference), compatible=bool(compatible))
     result = []
+    code = route_catalogue.code_for(reference.get('line_id'))
+    paths = route_geometry.frozen_paths(conn, reference, code) if compatible else {}
     for raw in calls:
         call = {key: raw.get(key) if bounded_text(raw.get(key)) else None for key in (
             'occurrence_id', 'scheduled_stop_point_id', 'stop_place_id', 'quay_id', 'name', 'headsign')}
         call.update(position=raw['position'], arrival=call_time(raw.get('arrival')), departure=call_time(raw.get('departure')))
         coordinates, parent, issue = point_for(call, data, compatible, manual_mapping)
-        result.append(call | {'stop_place_id': parent, 'coordinates': coordinates, 'coordinate_issue': issue})
+        call.update(stop_place_id=parent, coordinates=coordinates, coordinate_issue=issue)
+        result.append(call)
+    attach_paths(result, paths)
     source = None if data is None else {key: data[key] for key in ('contract', 'revision', 'provider', 'source_url',
                                                                    'fetched_at', 'license_url')}
     return {'route': route, 'calls': result, 'reason': reason, 'source': source}

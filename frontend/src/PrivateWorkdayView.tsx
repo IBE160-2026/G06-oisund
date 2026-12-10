@@ -9,13 +9,14 @@ import { PrivateDayTools } from './PrivateDayTools';
 import { PrivateTourCorrection } from './PrivateTourCorrection';
 import { PrivateWeather } from './PrivateWeather';
 import { referenceDestination, useFrozenRouteReferences } from './PrivateRouteReference';
-import { ProgressScreens, useWorkdayProgress } from './PrivateWorkdayProgress';
+import { OutcomeEditor, ProgressScreens, useWorkdayProgress } from './PrivateWorkdayProgress';
 import { osloDateTime } from './dayOverview';
 import type { NoticeController } from './PrivateNotices';
 import { PrivateNoticeReader } from './PrivateNoticeReader';
 import { PrivateAutomaticNotices } from './PrivateAutomaticNotices';
 import { createPositionAnchorContinuity, type SavedStopAnchor } from './positionAnchorClient';
-import { readDrivingResume } from './drivingResume';
+import { readDrivingResume, readDrivingTrip } from './drivingResume';
+import { activityChoiceLabel } from './activityChoiceLabel';
 
 type Props = {
   plan: Plan; hidden: boolean; restored: boolean; activitiesOpen: boolean; toggleActivities: () => void;
@@ -64,6 +65,21 @@ export function PrivateWorkdayView(props: Props) {
   const bus = progress.snapshot?.bus;
   const busKnown = !!bus?.physical_bus;
   const visible = props.planAvailable && !!progress.snapshot;
+  const [viewedActivityId, setViewedActivityId] = useState<string>();
+  const [activeActivityId, setActiveActivityId] = useState<string>();
+  const viewedIndex = plan.draft.activities.findIndex(activity => activity.id === viewedActivityId);
+  const viewedActivity = plan.draft.activities[viewedIndex];
+  const readingActivities = visible && props.activitiesOpen && !props.hidden && !props.suspended && !driving;
+  useEffect(() => {
+    setActiveActivityId(undefined);
+    if (!readingActivities || lifecycle?.state !== 'active') return;
+    let current = true;
+    void navigation.current.request('/workdays/' + plan.id + '/driving-trip').then(value => {
+      const trip = readDrivingTrip(value, plan.id);
+      if (current && trip?.active) setActiveActivityId(trip.activity_id);
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [plan.id, readingActivities, lifecycle?.state]);
   const driveMounted = driving && busKnown && visible && !props.hidden && !props.suspended && lifecycle?.state === 'active';
   async function setPointer(workdayId: string | null) {
     const { request, mutation } = navigation.current;
@@ -126,7 +142,7 @@ export function PrivateWorkdayView(props: Props) {
     window.addEventListener('popstate', closeDriving);
     return () => window.removeEventListener('popstate', closeDriving);
   }, [driving, resumeBusy, closeDriving]);
-  useEffect(() => { if (driveMounted) drivingHistory(); }, [driveMounted]);
+  useEffect(() => { if (driveMounted) { drivingHistory(); fullscreen.restore(); } }, [driveMounted, fullscreen.restore]);
   useEffect(() => {
     if (!props.hidden && !props.suspended) return;
     resumeGeneration.current++;
@@ -135,8 +151,8 @@ export function PrivateWorkdayView(props: Props) {
   useEffect(() => () => { resumeGeneration.current++; }, []);
   useEffect(() => {
     if (progress.terminal || bus && !busKnown) setDriving(false);
-    if (progress.terminal || props.hidden || bus && !busKnown) fullscreen.leave();
-  }, [progress.terminal, props.hidden, busKnown, bus, fullscreen.leave]);
+    if (progress.terminal || bus && !busKnown) fullscreen.leave();
+  }, [progress.terminal, props.hidden, props.suspended, visible, busKnown, bus, fullscreen.leave]);
   const notices = props.notices;
   const special = readerOpen || automaticOpen || progress.screen !== 'day' || startReview || notices.screen !== 'day';
   const startChanged = useCallback(() => { void progress.load(); }, [plan.id]);
@@ -149,7 +165,7 @@ export function PrivateWorkdayView(props: Props) {
     requestAnimationFrame(() => startEntry.current?.focus());
     return true;
   }
-  useEffect(() => { if (!props.hidden && progress.screen === 'day') dayTitle.current?.focus(); }, [props.hidden, progress.screen]);
+  useEffect(() => { if (!driving && !props.hidden && progress.screen === 'day') dayTitle.current?.focus(); }, [driving, props.hidden, progress.screen]);
   const routes = useFrozenRouteReferences({workdayId:plan.id, serviceDate:plan.draft.service_date, expiresAt:plan.expires_at,
     request, expired:props.expired, available:visible && !props.hidden && props.activitiesOpen});
   const destinations = new Map(routes.references.map(reference => [reference.activity_id, referenceDestination(reference)]));
@@ -158,7 +174,15 @@ export function PrivateWorkdayView(props: Props) {
     {driveMounted && lifecycle && <PrivateDriving visible={driving} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
       expired={props.expired} anchorContinuity={anchorContinuity} correction={correction}
       fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
+      closed={() => { backToDay(); void progress.load(true); }}
       unavailable={() => { backToDay(); refresh(); }} back={backToDay} />}
+    {driving && !driveMounted && !props.suspended && <div role="status">
+      {!progress.busy && !progress.snapshot && progress.message ? <>
+        {progress.message} <button type="button" onClick={refresh}>Prøv igjen</button>
+        <button type="button" onClick={closeDriving}>Til Dagen din</button>
+      </> : 'Gjenopptar kjøring …'}
+    </div>}
+    <div hidden={driving || resumeBusy}>
     <PrivateNoticeReader id={plan.id} expiresAt={plan.expires_at} open={readerOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} expired={props.expired} shorten={props.shorten} back={() => { setReaderOpen(false); notices.navigate('day'); progress.setScreen('day'); window.setTimeout(() => readerEntry.current?.focus(), 0); }} maintenance={() => { setReaderOpen(false); if (notices.screen === 'day') notices.open(); else window.setTimeout(() => notices.title.current?.focus(), 0); }} />
     <PrivateAutomaticNotices plan={plan} open={automaticOpen && !props.hidden} available={visible} suspended={props.suspended} request={props.request} mutation={props.mutation} expired={props.expired} shorten={props.shorten} back={() => { setAutomaticOpen(false); if (notices.screen === 'day') window.setTimeout(() => automaticEntry.current?.focus(), 0); }} />
     <div hidden={readerOpen || automaticOpen || startReview || notices.screen !== 'day'}><ProgressScreens progress={progress} content={plan.draft} classifications={plan.classifications} suspended={props.suspended} showPreparation={props.showPreparation} showDay={() => { progress.setScreen('day'); }} leaveLocked={props.busy || props.busLocked || progressLocked} factsAvailable={visible} compact={progress.screen === 'day'} /></div>
@@ -176,7 +200,7 @@ export function PrivateWorkdayView(props: Props) {
             onClick={() => { fullscreen.enter(); void openDriving(); }}>Gjenoppta kjøring</button>
           <PrivateTourCorrection plan={plan} request={request} mutation={props.mutation} expired={props.expired} continuity={anchorContinuity}
             available={visible && busKnown && !resumeBusy && !props.suspended} guard={props.guardSelection}
-            saved={anchor => { setCorrection(anchor); void openDriving(); }} />
+            saved={setCorrection} selected={() => { void openDriving(); }} />
           <button disabled={!visible || progress.snapshot?.lifecycle.state !== 'active' || props.busLocked || progressLocked || progress.busy || props.suspended} onClick={e => void progress.beginClose('ended', e.currentTarget)}>Avslutt skift</button>
           <button disabled={!visible || progress.snapshot?.lifecycle.state !== 'active' || props.busLocked || progressLocked || progress.busy || props.suspended} onClick={e => void progress.beginClose('aborted', e.currentTarget)}>Avbryt skift</button>
         </div>}
@@ -201,8 +225,28 @@ export function PrivateWorkdayView(props: Props) {
         <button type="button" className="day-list-toggle" aria-expanded={props.activitiesOpen} aria-controls={'planned-' + plan.id}
           onClick={props.toggleActivities}>{props.activitiesOpen ? 'Skjul planlagte aktiviteter' : 'Vis planlagte aktiviteter (' + plan.draft.activities.length + ')'}</button>
         <div id={'planned-' + plan.id} hidden={!props.activitiesOpen}>
-          {props.activitiesOpen && <PrivateDayOverview destinations={destinations} content={plan.draft} classifications={plan.classifications}
-            finalEnd={plan.final_end} expiresAt={plan.expires_at} outcomes={progress.snapshot?.outcomes.outcomes}/>}
+          {props.activitiesOpen && <>
+            <label>Åpne aktivitet<select value={viewedActivityId ?? ''} onChange={event => setViewedActivityId(event.target.value || undefined)}>
+              <option value="">Velg aktivitet</option>
+              {plan.draft.activities.map((activity, index) => <option value={activity.id} key={activity.id}>
+                {index + 1}. {activityChoiceLabel(activity, plan.classifications[activity.id])}
+              </option>)}
+            </select></label>
+            {lifecycle?.state === 'active' && <p>Aktiv kjøring: {activeActivityId
+              ? activityChoiceLabel(plan.draft.activities.find(activity => activity.id === activeActivityId), plan.classifications[activeActivityId])
+              : 'Ingen bekreftet aktiv kjøring'}</p>}
+            {viewedActivity && <section aria-label="Åpnet aktivitet" data-selected-activity-id={viewedActivity.id}>
+              <h3>Aktivitet {viewedIndex + 1} av {plan.draft.activities.length}</h3>
+              <p>{activityChoiceLabel(viewedActivity, plan.classifications[viewedActivity.id])}</p>
+              <div className="controls">
+                <button type="button" disabled={viewedIndex === 0} onClick={() => setViewedActivityId(plan.draft.activities[viewedIndex - 1].id)}>Forrige aktivitet</button>
+                <button type="button" disabled={viewedIndex === plan.draft.activities.length - 1} onClick={() => setViewedActivityId(plan.draft.activities[viewedIndex + 1].id)}>Neste aktivitet</button>
+              </div>
+              <OutcomeEditor progress={progress} activityId={viewedActivity.id} suspended={props.suspended} />
+            </section>}
+            <PrivateDayOverview destinations={destinations} content={plan.draft} classifications={plan.classifications}
+            finalEnd={plan.final_end} expiresAt={plan.expires_at} outcomes={progress.snapshot?.outcomes.outcomes}/>
+          </>}
         </div>
         <details className="day-confirmed-details"><summary>Bekreftede detaljer og historisk kilde</summary>{props.historicalDetails}</details>
         <details><summary>Godtatte ukjente fakta</summary><ul>{plan.unknowns.map(item => <li key={item.id}>{item.label}</li>)}</ul></details>
@@ -212,6 +256,7 @@ export function PrivateWorkdayView(props: Props) {
         <button disabled={!visible || props.busLocked || progressLocked || props.suspended} onClick={props.remove}>Slett bekreftet plan</button>
         <button disabled={props.busy || props.suspended || props.busLocked || progressLocked} onClick={props.closeView}>Lukk planen</button>
       </div>
+    </div>
     </div>
   </section>;
 }

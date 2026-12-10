@@ -112,6 +112,70 @@ def test_registered_speed_requires_exact_dated_general_coverage(records, expecte
     assert registered_speed(0, 1, records, DAY) == expected
 
 
+def test_dated_split_follows_polyline_length_and_reverses_geometry_levels_and_graph():
+    row = road('split', 1, 'a', 'b', ['1', '2'], lengde=200,
+               geometri={'srid': 4326, 'kvalitet': {'nøyaktighetHøyde': 20},
+                         'wkt': 'LINESTRING Z (69.68 18.92 15, 69.681 18.92 20, 69.683 18.92 30)'})
+    limits = {1: [span(50, end=.5), span(30, start=.5)]}
+    graph, _ = edges([row], limits, {}, BOX, DAY)
+    by_id = {edge['id']: edge for edge in graph}
+    first, last = (by_id[f'split-part-{part}-med'] for part in (1, 2))
+    assert first['kmh'] == 50 and last['kmh'] == 30
+    assert first['length'] == last['length'] == 100
+    assert first['shape'][-1] == last['shape'][0] == pytest.approx([18.92, 69.6815])
+    assert first['elevations'] == pytest.approx([15, 20, 22.5])
+    assert last['elevations'] == pytest.approx([22.5, 30])
+    assert first['successors'] == [last['id']] and last['successors'] == []
+    reverse_first, reverse_last = (by_id[f'split-part-{part}-mot'] for part in (2, 1))
+    assert reverse_first['successors'] == [reverse_last['id']] and reverse_last['successors'] == []
+    assert reverse_first['elevations'] == last['elevations'][::-1]
+    assert reverse_last['shape'] == first['shape'][::-1]
+    assert reverse_first['splitEnd'] and reverse_last['splitStart']
+    assert (first['from'], last['to'], reverse_first['from'], reverse_last['to']) == ('a', 'b', 'b', 'a')
+    legacy, _ = edges([row], limits, {}, BOX, DAY, legacy_ids={'split-med'})
+    assert {edge['id'] for edge in legacy} == {'split-med', 'split-mot'}
+    assert all(edge['kmh'] is None for edge in legacy)
+
+
+@pytest.mark.parametrize('orientation,parent_speeds', [('MED', (50, 30)), ('MOT', (30, 50))])
+def test_parent_placement_and_self_loop_survive_split_in_both_directions(orientation, parent_speeds):
+    mapping = {'veglenkesekvensid': 2, 'startposisjon': .01, 'sluttposisjon': .05, 'retning': orientation}
+    loop = road('loop', 1, 'a', 'a', ['1', '2'], superstedfesting=mapping)
+    child = [span(50, end=.5), span(30, start=.5)]
+    parent = [span(parent_speeds[0], start=.01, end=.03), span(parent_speeds[1], start=.03, end=.05)]
+    graph, _ = edges([loop], {1: child, 2: parent}, {}, BOX, DAY)
+    edges_by_id = {edge['id']: edge for edge in graph}
+    assert len(edges_by_id) == 4
+    for suffix in ('med', 'mot'):
+        first, second = (edges_by_id[f'loop-part-{part}-{suffix}'] for part in (1, 2))
+        assert first['kmh'] == 50 and second['kmh'] == 30
+        assert first['successors'] == [second['id']]
+        assert second['successors'] == [first['id']]
+
+
+def test_split_requires_known_direction_exact_coverage_and_valid_source_placement():
+    row = road('split', 1, 'a', 'b', ['1', '2'])
+    complete = [span(50, end=.5), span(30, start=.5)]
+    gap = [span(50, end=.45), span(30, start=.5)]
+    no_orientation = [complete[0], {**complete[1], 'orientation': None}]
+    for test_row, evidence in ((row, gap), (row, no_orientation), ({**row, 'feltoversikt': []}, complete)):
+        graph, _ = edges([test_row], {1: evidence}, {}, BOX, DAY)
+        assert {edge['id'] for edge in graph} == {'split-med', 'split-mot'}
+        assert all(edge['kmh'] is None for edge in graph)
+
+
+def test_audit_checks_parent_evidence_and_preserves_unknown():
+    from app.road_area_audit import expected_limit
+
+    mapping = {'veglenkesekvensid': 2, 'startposisjon': .1, 'sluttposisjon': .2, 'retning': 'MED'}
+    lane = road('lane', 1, 'a', 'b', ['1'], superstedfesting=mapping)
+    graph, _ = edges([lane], {2: [span(60)]}, {}, BOX, DAY)
+    assert expected_limit(graph[0], DAY, []) == (60, 'registered-parent')
+    assert expected_limit(graph[0] | {'direction_verified': False}, DAY, []) == (None, 'unresolved-direction')
+    conflict, _ = edges([lane], {1: [span(30)], 2: [span(60)]}, {}, BOX, DAY)
+    assert expected_limit(conflict[0], DAY, []) == (None, 'parent-unresolved-or-different')
+
+
 @pytest.mark.parametrize('remaining', [0, 7])
 def test_source_budget_is_shared_across_pages_and_series(monkeypatch, tmp_path, remaining):
     def page(total, rows, cursor=None):

@@ -17,6 +17,8 @@ from time import monotonic
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree as XML
+
+from .route_geometry import pattern_paths
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZipDecodeError
 from zoneinfo import ZoneInfo
@@ -291,7 +293,7 @@ def passing_time(node, name, service_date):
             'calendar_time': calendar_time, 'utc': utc}
 
 
-def pattern_facts(line, shared, *, line_id=LINE_ID):
+def pattern_facts(line, shared, *, line_id=LINE_ID, service_links=None):
     routes = index(line, 'Route')
     places = index(shared, 'ScheduledStopPoint')
     displays = index(shared, 'DestinationDisplay')
@@ -344,6 +346,10 @@ def pattern_facts(line, shared, *, line_id=LINE_ID):
             result[key] = {'pattern_id': known_id(key, 'TRO', 'JourneyPattern'),
                            'pattern_version': pattern.get('version'), 'route_id': route_key,
                            'direction': direction, 'headsign': calls[0]['headsign'], 'calls': calls}
+            if service_links:
+                paths = pattern_paths(pattern, calls, service_links, places)
+                if paths:
+                    result[key]['route_paths'] = paths
         except (ValueError, KeyError, TypeError):
             result[key] = None
     return result
@@ -386,7 +392,7 @@ def verify_line_reference_versions(line, shared):
 
 
 def normalize(line, shared, observed_at, *, qualifications=None, line_id=LINE_ID,
-              public_code='20', dates=None, expected=PILOT_COUNTS):
+              public_code='20', dates=None, expected=PILOT_COUNTS, service_links=None):
     dates = DATES if dates is None else dates
     expected = EXPECTED if expected is PILOT_COUNTS else expected
     if observed_at.tzinfo is None or observed_at > datetime.now(UTC) + timedelta(minutes=1):
@@ -403,7 +409,7 @@ def normalize(line, shared, observed_at, *, qualifications=None, line_id=LINE_ID
         raise InvalidEvidence('Missing or ambiguous archive validity')
     if qualifications is not None:
         verify_line_reference_versions(line, shared)
-    patterns = pattern_facts(line, shared, line_id=line_id)
+    patterns = pattern_facts(line, shared, line_id=line_id, service_links=service_links)
     operators = index(shared, 'Operator')
     journeys = index(line, 'ServiceJourney')
     journey_types = {key: [item.get('ref') for item in children(journey, 'dayTypes/DayTypeRef')]

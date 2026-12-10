@@ -72,7 +72,8 @@ def import_routes(path, first, last):
     helper = path / 'deploy/ubuntu/public_route_download.py'
     name = 'bussassistent-route-import-' + uuid.uuid4().hex
     with tempfile.TemporaryFile() as bundle:
-        run([sys.executable, str(helper)], stdout=bundle, timeout=105)
+        # Two archives can each take up to 120 seconds, plus bundle assembly.
+        run([sys.executable, str(helper)], stdout=bundle, timeout=255)
         bundle.seek(0)
         try:
             compose(path, 'run', '--rm', '-T', '--no-deps', '--pull', 'never', '--name', name, 'route-import',

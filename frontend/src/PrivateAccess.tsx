@@ -31,6 +31,9 @@ function markPending(value: boolean) {
   document.cookie = `${PENDING}=${value ? '1' : ''}; Path=/; SameSite=Strict; Max-Age=${value ? 14 * 86400 : 0}${location.protocol === 'https:' ? '; Secure' : ''}`;
 }
 type Session = { account_id: string; created_at: string; expires_at: string };
+const ACCESS_RETRY_DELAYS = [750, 1_500, 3_000, 6_000, 10_000];
+const drivesSession = (path: string) => path === '/test-trip'
+  || /^\/workdays\/[^/]+\/(driving-access|driving-trip|recap)$/.test(path);
 const sameSession = (left: Session | null, right: Session) => left?.account_id === right.account_id && left.created_at === right.created_at;
 function validSession(value: unknown): value is Session {
   const s = value as Session;
@@ -66,13 +69,36 @@ export function PrivateAccess() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const activeSession = useRef<Session | null>(null);
   const accessSuspended = useRef(false);
-  const restoring = useRef<Promise<void> | null>(null);
+  const restoring = useRef<{ generation: number; attempt: Promise<void> } | null>(null);
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryCount = useRef(0);
+  const retryTarget = useRef<string | undefined>(undefined);
 
   function recoveryScreen(value: boolean) { recoveryOpen.current = value; setRecovery(value); }
   function suspend(value: boolean) { accessSuspended.current = value; setSuspended(value); }
   function acceptSession(value: Session) { activeSession.current = value; setSession(previous => sameSession(previous, value) ? previous : value); }
+  function cancelRetry() { window.clearTimeout(retryTimer.current); retryTimer.current = undefined; }
+  function resetRetry() { cancelRetry(); retryCount.current = 0; retryTarget.current = undefined; }
+  function retryAccess(path?: string) {
+    if (pending() || lockKnown.current || document.visibilityState !== 'visible') return;
+    retryTarget.current ??= path;
+    suspend(true);
+    if (retryTimer.current !== undefined) return;
+    const delay = ACCESS_RETRY_DELAYS[retryCount.current];
+    if (delay === undefined) {
+      setMessage('Tilgangen kan ikke bekreftes. Kontroller tilgang igjen.');
+      return;
+    }
+    retryCount.current++;
+    setMessage('Tilgangen kan ikke bekreftes. Kontrollerer på nytt …');
+    const epoch = generation.current;
+    retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = undefined;
+      if (epoch === generation.current && navigator.onLine) void restore();
+    }, delay);
+  }
 
-  async function workspace(expected: Session, action: (check: () => void) => Promise<any>, signal?: AbortSignal, readOnly = false, credentialDispatched?: () => boolean) {
+  async function workspace(expected: Session, action: (check: () => void) => Promise<any>, signal?: AbortSignal, readOnly = false, credentialDispatched?: () => boolean, drivingRead?: string) {
     const epoch = generation.current;
     const check = () => {
       if (epoch !== generation.current || !sameSession(activeSession.current, expected) || pending() || accessSuspended.current || signal?.aborted) throw Error('Tilgangen må kontrolleres på nytt.');
@@ -86,10 +112,8 @@ export function PrivateAccess() {
         current = await request('/auth/session', signal ? { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) } : undefined);
       } catch (error: any) {
         check();
-        if (error?.status !== 401) {
-          suspend(true); setBusy(false);
-          setMessage('Tilgangen kan ikke bekreftes. Privat innhold er skjult. Prøv igjen når tjenesten er tilgjengelig.');
-        }
+        if (error?.status === 403) throw Object.assign(Error('Tilgangen er avvist.'), { status: 401 });
+        if (error?.status !== 401) retryAccess();
         throw error;
       }
       check();
@@ -110,9 +134,14 @@ export function PrivateAccess() {
         // fetched across a cookie change cannot enter the old workspace.
         await locked(validate);
         check();
-        const value = await action(check);
+        const value = await action(check).catch(error => {
+          check();
+          if (drivingRead && (error?.status >= 500 || error instanceof TypeError || error?.name === 'TimeoutError')) retryAccess(drivingRead);
+          throw error;
+        });
         await locked(validate);
         check();
+        if (drivingRead && retryTarget.current === drivingRead) resetRetry();
         return value;
       }
       return await locked(async () => {
@@ -189,6 +218,7 @@ export function PrivateAccess() {
     return expected ? workspace(expected, send, undefined, false, dispatched && (() => sent)) : navigator.locks.request('private-auth-mutations', () => send());
   }
   function clear(text: string) {
+    resetRetry();
     generation.current++; recoveryScreen(false); setSettings(false); activeSession.current = null; setSession(null); setPassword(''); setUsername(''); setMessage(text);
   }
   async function logout() {
@@ -308,10 +338,14 @@ export function PrivateAccess() {
     clear(changed ? (finishLogout ? 'Passordet er endret. Fullfør utlogging med «Prøv utlogging igjen», og logg deretter inn med det nye passordet.' : 'Passordet er endret. Alle enheter er logget ut. Logg inn med det nye passordet.') : 'Resultatet av passordendringen er ukjent. Passordene er fjernet. Fullfør utlogging, og prøv deretter å logge inn med det nye passordet. Kontakt operatøren for ny kode ved behov; ikke send koden på nytt automatisk.');
     suspend(false); setBusy(false);
   }
-  function restore() {
+  function restore(restart = false) {
+    if (document.visibilityState !== 'visible') return Promise.resolve();
+    if (restoring.current?.generation === generation.current) return restoring.current.attempt;
+    if (restart) resetRetry();
+    cancelRetry();
     const attempt = restoreSession();
-    restoring.current = attempt;
-    void attempt.finally(() => { if (restoring.current === attempt) restoring.current = null; });
+    restoring.current = { generation: generation.current, attempt };
+    void attempt.finally(() => { if (restoring.current?.attempt === attempt) restoring.current = null; });
     return attempt;
   }
   async function restoreSession() {
@@ -331,12 +365,19 @@ export function PrivateAccess() {
     try {
       const result = await request('/auth/session');
       if (current !== generation.current || pending()) return;
-      if (!validSession(result)) throw new Error('Logg inn på nytt.');
+      if (!validSession(result)) {
+        if (Number.isFinite(Date.parse(result?.expires_at)) && Date.parse(result.expires_at) <= privateNow()) {
+          throw Object.assign(Error('Økten er utløpt.'), { status: 401 });
+        }
+        throw new Error('Ugyldig tilgangssvar.');
+      }
       acceptSession(result); suspend(false); setMessage('Du er logget inn.');
+      if (!retryTarget.current) resetRetry();
     } catch (error: any) {
       if (current === generation.current) {
-        if (error?.status === 401) { activeSession.current = null; setSession(null); suspend(false); setMessage('Logg inn for å åpne privat arbeidsrom.'); }
-        else { suspend(true); setMessage('Tilgangen kan ikke bekreftes. Privat innhold er skjult. Prøv igjen når tjenesten er tilgjengelig.'); }
+        if ([401, 403].includes(error?.status)) {
+          clear('Logg inn for å åpne privat arbeidsrom.'); suspend(false); setBusy(false); setFocusLogin(true);
+        } else retryAccess();
       }
     } finally { if (current === generation.current) setBusy(false); }
   }
@@ -344,6 +385,7 @@ export function PrivateAccess() {
     event.preventDefault();
     if (Array.from(password).length > 256) { setMessage('Passord må ha høyst 256 tegn.'); return; }
     if (pending()) { await logout(); return; }
+    resetRetry();
     const current = ++generation.current;
     setBusy(true); setMessage('Logger inn …');
     const credentials = { username, password };
@@ -375,21 +417,24 @@ export function PrivateAccess() {
     void restore();
     // BFCache/history must not resurrect a private view; revalidate with the server.
     function hide() {
+      cancelRetry();
       generation.current++; recoveryScreen(false); suspend(true); setMessage('Kontrollerer tilgang …');
       if (passwordOutcome.current) { clear('Kontrollerer passordendringen …'); }
     }
-    function show() { void restore(); }
+    function show() { void restore(true); }
+    function online() { if (accessSuspended.current && !pending() && !lockKnown.current) void restore(true); }
     function visibility() {
       if (document.visibilityState === 'hidden') hide();
       else show();
     }
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
+    window.addEventListener('online', online);
     document.addEventListener('visibilitychange', visibility);
     const monitor = window.setInterval(() => {
       if (pending() && !lockKnown.current) { lockKnown.current = true; setLocked(true); clear('Utlogging er ikke bekreftet. Privat innhold er låst.'); setBusy(false); }
     }, 500);
-    return () => { generation.current++; notifications.close(); channel.current = null; clearInterval(monitor); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); document.removeEventListener('visibilitychange', visibility); };
+    return () => { generation.current++; cancelRetry(); notifications.close(); channel.current = null; clearInterval(monitor); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visibility); };
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -413,10 +458,10 @@ export function PrivateAccess() {
     <ThemeControl /><header className="private-access-header"><p className="badge">Privat tilgang</p>
     <h1 ref={heading} tabIndex={-1}>{session && !locked ? 'Privat arbeidsrom' : 'Logg inn'}</h1>
     <p role="status" aria-label="Tilgangsstatus" aria-live="polite" className="status">{message}</p></header>
-    {suspended && session && !locked && <button disabled={busy} onClick={() => void restore()}>Kontroller tilgang igjen</button>}
+    {suspended && !locked && <button disabled={busy || passwordBusy} onClick={() => void restore(true)}>Kontroller tilgang igjen</button>}
     {locked ? <button disabled={busy || passwordBusy} onClick={() => void logout()}>Prøv utlogging igjen</button>
       : session ? <section aria-label="Privat arbeidsrom">
-        <div hidden={settings}><PrivateDrafts sessionExpiresAt={session.expires_at} key={session.account_id + session.created_at} upload={upload} request={path => workspace(session, () => request(path), undefined, true)} mutation={(path, body) => mutation(path, body, session)} dirtyChanged={value => { draftDirty.current = value; }} settingsBlocked={value => { settingsBlocked.current = value; }} expired={() => { if (sameSession(activeSession.current, session)) { clear('Økten er utløpt. Logg inn på nytt.'); setBusy(false); setFocusLogin(true); } }} suspended={suspended} workspaceVisible={!settings} /></div>
+        <div hidden={settings}><PrivateDrafts sessionExpiresAt={session.expires_at} key={session.account_id + session.created_at} upload={upload} request={path => workspace(session, () => request(path), undefined, true, undefined, drivesSession(path) ? path : undefined)} mutation={(path, body) => mutation(path, body, session)} dirtyChanged={value => { draftDirty.current = value; }} settingsBlocked={value => { settingsBlocked.current = value; }} expired={() => { if (sameSession(activeSession.current, session)) { clear('Økten er utløpt. Logg inn på nytt.'); setBusy(false); setFocusLogin(true); } }} suspended={suspended} workspaceVisible={!settings} /></div>
         {settings && !suspended && <PasswordChange submit={changePassword} cancel={cancelSettings} busy={passwordBusy} />}
         <p>Økten utløper {new Intl.DateTimeFormat('nb-NO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Oslo' }).format(new Date(session.expires_at))}.</p>
         <button ref={settingsButton} hidden={settings} disabled={busy || suspended} onClick={openSettings}>Brukerinnstillinger</button>

@@ -2,7 +2,27 @@ from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
 
+from app import route_catalogue
 from app.import_route_matching import activity_match, summary
+
+
+def test_413_is_in_the_published_catalogue_without_loopback(monkeypatch):
+    monkeypatch.delenv('PRIVATE_LOOPBACK_DEVELOPMENT', raising=False)
+    day = date(2026, 12, 3)
+    observed = datetime(2026, 12, 3, tzinfo=UTC)
+
+    class EmptyCatalogue:
+        def execute(self, _query, params):
+            assert params == (day, '413')
+            return self
+
+        def fetchone(self):
+            return None
+
+    assert '413' in route_catalogue.CODES
+    assert route_catalogue.code_for('TRO:Line:1_413') == '413'
+    assert route_catalogue.lookup(EmptyCatalogue(), day, observed, '413')['reasons'] == ['catalogue_missing']
+    assert route_catalogue.lookup(None, day, observed, '414')['reasons'] == ['line_outside_network']
 
 
 def test_dated_coverage_and_exact_match_do_not_expire_with_the_observation():

@@ -114,7 +114,7 @@ def build(root):
             calls = build_calls(day, item, stops, pattern, basis['extra_demo_stops'].get(key), basis['quays'], journey_id, headsign)
             timetable[day, line][journey_id] = {
                 'journey_id': journey_id, 'journey_version': MANIFEST, 'pattern_id': pattern_id, 'pattern_version': MANIFEST,
-                'line_id': route_catalogue.LINE_IDS.get(line, route_catalogue.EXAMPLE_LINE_ID), 'route_id': None,
+                'line_id': route_catalogue.LINE_IDS[line], 'route_id': None,
                 'private_code': code, 'direction': pattern['direction'], 'headsign': headsign, 'service_date': day.isoformat(),
                 'calendar': {'service_date': day.isoformat()}, 'calls': calls,
             }

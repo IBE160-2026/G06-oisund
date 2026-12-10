@@ -10,13 +10,23 @@ const stamp = (value: unknown) => typeof value === 'string' ? Date.parse(value) 
 const usableText = (value: unknown) => typeof value === 'string' && value.trim() ? value : null;
 const kindOf = (plan:Plan, activity: Activity) => plan.classifications[activity.id] ?? activity.type ?? '';
 
-export function passengerPeriod(plan: Plan, now: number, afterTrip?: string) {
+export const isDriving = (plan: Plan, activity: Activity) =>
+  ['trip', 'deadhead', 'deadhead_car', 'Tomkjøring med CAR', 'CAR'].includes(kindOf(plan, activity));
+
+export function canCloseAfter(plan: Plan, activityId: string) {
+  const index = plan.draft.activities.findIndex(activity => activity.id === activityId);
+  return index >= 0 && plan.draft.activities.slice(index + 1).every(activity =>
+    !isDriving(plan, activity) && Object.hasOwn(dayTypeLabels, kindOf(plan, activity))
+    && !['manual', 'Travel to', 'Travel from'].includes(kindOf(plan, activity)) && !!activity.start && !!activity.end);
+}
+
+export function passengerPeriod(plan: Plan, afterTrip?: string) {
   const rows = plan.draft.activities;
-  const trips = rows.flatMap((activity,index) => kindOf(plan,activity) === 'trip' ? [index] : []);
+  const trips = rows.flatMap((activity,index) => isDriving(plan,activity) ? [index] : []);
   const selected = trips.find(index => rows[index].id === afterTrip);
-  const next = selected === undefined ? trips.find(index => stamp(rows[index].end) > now)
+  const next = selected === undefined ? trips[0]
     : trips.find(index => index > selected);
-  const previous = selected ?? [...trips].reverse().find(index => stamp(rows[index].end) <= now);
+  const previous = selected;
   const start = previous === undefined ? 0 : previous + 1;
   const end = next ?? rows.length;
   const title = previous === undefined && next !== undefined ? 'Før første tur'

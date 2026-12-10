@@ -3,11 +3,16 @@ import { usePositionAssistance } from './PositionAssistance';
 import { distanceMetres, fixAge, RAW_FIX_GAP_MS } from './positionSource';
 import { StopProgression, StopRecovery, type StopCall, type StopAssertion } from './stopProgression';
 import { readStopProjection, usePositionAnchor, type PositionAnchorContinuity, type StopAuthority, type StopProjection } from './positionAnchorClient';
+import type { RoadRoute } from './roadLimits';
 
-export type DrivingStopState = { calls: StopCall[]; position: number | null; phase: 'unknown' | 'remembered' | 'manual' | 'here' | 'moving'; recovery?: { suggestion?: StopCall } };
+export type DrivingStopState = { calls: StopCall[]; position: number | null; phase: 'unknown' | 'remembered' | 'manual' | 'here' | 'moving' | 'located-between' };
 const emptyCalls: StopCall[] = [];
 
-export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefined, save: (estimate: StopAssertion, stop: StopCall) => void) {
+export function drivingRoadRoute(calls: readonly StopCall[]): RoadRoute {
+  return calls.flatMap(call => call.path_from_previous ? [call.path_from_previous] : []);
+}
+
+export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefined, save: (estimate: StopAssertion, stop: StopCall) => void, ready = true) {
   const access = usePositionAssistance();
   const source = access?.source;
   const engine = useRef<StopProgression | null>(null);
@@ -36,15 +41,19 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
   }, [calls, occurrence, basis, evidenceAt]);
 
   useEffect(() => {
-    if (!source || !calls.length) return;
+    if (!ready || !source || !calls.length) return;
     const recovery = new StopRecovery();
     let listening = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const resume = () => {
       if (document.visibilityState === 'visible') void permission.current?.start('stops', () => listening);
     };
-    const remember = () => setView(previous => previous.position === null ? previous
-      : {...previous, phase: 'remembered', recovery: previous.recovery ? {} : undefined});
+    const remember = () => {
+      const occurrence = engine.current?.read().estimate?.occurrenceId;
+      const position = calls.find(call => call.occurrence_id === occurrence)?.position ?? null;
+      setView(previous => previous.position === position && previous.phase === (position === null ? 'unknown' : 'remembered')
+        ? previous : {calls, position, phase: position === null ? 'unknown' : 'remembered'});
+    };
     generation.current = undefined;
     const unwatch = source.subscribe('stops', {
       state(live, subscribed) {
@@ -67,7 +76,7 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
       },
       fix(fix) {
         const tracker = engine.current;
-        if (!tracker?.read().estimate) return;
+        if (!tracker) return;
         const age = fixAge(fix, performance.now());
         if (fix.accuracyM > 25 || age < 0 || age >= RAW_FIX_GAP_MS) {
           tracker.invalidate(fix.accuracyM > 25 ? 'poor' : 'stale');
@@ -78,24 +87,33 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
         const estimate = tracker.receive(fix, performance.now());
         const currentState = tracker.read();
         const located = calls.find(call => call.occurrence_id === currentState.estimate?.occurrenceId);
-        if (!located?.coordinates) {
-          setView(previous => ({...previous, recovery: {}}));
-          return;
-        }
-        if (estimate) saving.current(estimate, located);
-        const delta = distanceMetres(located.coordinates, fix);
+        if (estimate && located) saving.current(estimate, located);
+        const delta = located?.coordinates ? distanceMetres(located.coordinates, fix) : Infinity;
         const unreliable = currentState.stale || ['reanchor', 'ambiguous'].includes(currentState.reason);
         const near = delta + fix.accuracyM <= 45;
         const outside = delta - fix.accuracyM >= 55;
         const travelling = !unreliable && currentState.reason === 'tracking' && tracker.supportsTravel();
-        const next = calls.find(call => call.position === located.position + 1);
-        const needsRecovery = !estimate && !!next && (unreliable || !next.coordinates || outside && !travelling);
-        const suggestion = needsRecovery ? recovery.observe(calls, located.position, fix) : undefined;
-        if (!needsRecovery) recovery.clear();
-        const phase = unreliable ? 'remembered' : near ? 'here'
-          : outside ? travelling ? 'moving' : 'remembered' : null;
+        const wasBetweenStops = recovery.betweenStops;
+        // Keep the recovery trace warm while the selected leg supplies the
+        // display. Its projected position never becomes a stored occurrence.
+        const canRecover = !estimate && currentState.reason !== 'protecting';
+        const match = canRecover ? recovery.locate(calls, located?.position ?? 0, fix) : undefined;
+        if (canRecover && (!located?.coordinates || unreliable || !travelling && (outside || wasBetweenStops))) {
+          if (match?.atStop) {
+            const recovered: StopAssertion = {occurrenceId: match.call.occurrence_id, basis: 'gps', evidenceAt: fix.acquiredAt};
+            tracker.restore(recovered, performance.now());
+            recovery.clear();
+            if (located?.position !== match.call.position) saving.current(recovered, match.call);
+            setView({calls, position: match.call.position, phase: 'here'});
+          } else if (match) setView({calls, position: match.call.position, phase: 'located-between'});
+          else remember();
+          return;
+        }
+        if (!canRecover) recovery.clear();
+        if (!located) return;
+        const phase = unreliable ? 'remembered' : travelling && (outside || wasBetweenStops) ? 'moving'
+          : near ? 'here' : outside ? 'remembered' : null;
         setView(previous => ({calls, position: located.position,
-          recovery: needsRecovery ? { suggestion } : undefined,
           phase: phase ?? (previous.position === located.position ? previous.phase : 'here')}));
       },
     });
@@ -108,7 +126,7 @@ export function useStopTracking(calls: StopCall[], seed: StopAssertion | undefin
       unwatch();
       source.deactivate('stops');
     };
-  }, [calls, source, access?.retry]);
+  }, [calls, source, access?.retry, ready]);
   return view;
 }
 
@@ -141,10 +159,10 @@ export function useDrivingStops(authority: StopAuthority, continuity: PositionAn
   const route = projection?.route;
   const seed = prior && route?.compatible && prior.activity_id === authority.activityId && prior.route_basis === route.basis
     ? {occurrenceId: prior.occurrence_id, basis: prior.origin, evidenceAt: Date.parse(prior.evidence_at)} : undefined;
-  return useStopTracking(projection?.calls ?? emptyCalls, seed, (estimate, stop) => {
-    if (!route || !stop.coordinates) return;
+  return useStopTracking(route?.compatible ? projection?.calls ?? emptyCalls : emptyCalls, seed, (estimate, stop) => {
+    if (!route?.compatible || !stop.coordinates) return;
     void anchor.send({activity_id: authority.activityId, route_basis: route.basis,
       occurrence_id: estimate.occurrenceId, coordinate_revision: stop.coordinates.revision,
       origin: 'gps', evidence_at: new Date(estimate.evidenceAt).toISOString(), driving: true});
-  });
+  }, !!anchor.view && !anchor.loading);
 }

@@ -34,8 +34,15 @@ def test_inspect_accepts_only_known_migration_prefixes(users, tmp_path, monkeypa
                 ('024_public_road_situation_snapshots.sql', 'public_road_situation_snapshots'),
             ) if any(path.name == version for path in original)]
             v2_public_tables = notices_identity + ''.join(', ' + table for table in catalogue_tables)
+            migrations = {path.name for path in original}
 
             def restore_before_v2():
+                if '029_driving_resume.sql' in migrations:
+                    conn.execute('DROP TABLE session_driving_resume')
+                if '028_workday_driving_trips.sql' in migrations:
+                    conn.execute('DROP TABLE workday_driving_trips, private_test_trips')
+                if '027_notice_geography.sql' in migrations:
+                    conn.execute('ALTER TABLE workday_notices DROP COLUMN geography')
                 conn.execute('DROP TABLE workday_position_anchor_operations, workday_position_anchors, '
                              'workday_route_references, draft_route_decisions, automatic_notice_review_operations, '
                              'automatic_notice_reviews, automatic_notice_sources, automatic_notice_feed' + v2_public_tables)
@@ -83,6 +90,9 @@ def test_all_accounts_wait_for_independent_fresh_codes(users):
     for name in users[0]:
         auth.authenticate(name, users[2], 'synthetic-restore')
     with database() as conn:
+        if conn.execute("SELECT to_regclass('session_driving_resume') AS table_name").fetchone()['table_name']:
+            conn.execute('INSERT INTO session_driving_resume (session_hash,revision) '
+                         'SELECT token_hash,1 FROM sessions WHERE owner=ANY(%s)', (users[1],))
         before = restore.inspect(conn)
         old = conn.execute('SELECT password_hash FROM accounts ORDER BY id').fetchall()
         history = conn.execute('SELECT * FROM recovery_audit ORDER BY id').fetchall()

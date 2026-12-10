@@ -8,9 +8,12 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import Field, field_validator
 from psycopg.types.json import Jsonb
 
-from . import draft_storage, position_coordinates, quay_catalogue, workday_lifecycle_storage, workday_storage
+from . import draft_storage, position_coordinates, quay_catalogue, workday_lifecycle_storage, workday_outcome_storage, workday_storage
 from .draft_domain import StrictModel
 from .private_storage import database
+from .workday_domain import SUPPORTED_TYPES
+
+DRIVING_TYPES = frozenset({'trip', 'deadhead', 'deadhead_car', 'Tomkjøring med CAR', 'CAR'})
 
 
 router = APIRouter(prefix='/workdays/{identifier}')
@@ -19,9 +22,15 @@ MIN_GPS_SAVE_GAP = timedelta(seconds=6)
 STALE_ANCHOR = 'Lagret holdepunkt er endret. Hent lagret status.'
 
 
+class SelectTrip(StrictModel):
+    activity_id: UUID
+    selection_revision: int = Field(ge=0, strict=True)
+
+
 class FinishTrip(StrictModel):
     activity_id: UUID
-    selection_revision: int = Field(gt=0, le=MAX_RECEIPTS, strict=True)
+    selection_revision: int = Field(gt=0, strict=True)
+    close_shift: bool = Field(default=False, strict=True)
 
 
 class SaveAnchor(StrictModel):
@@ -54,7 +63,7 @@ def coordinate_view(conn, identifier, activity_id):
                        (identifier, activity_id)).fetchone()
     reference = row['reference'] if row else None
     catalogue = quay_catalogue.load_for_reference(conn, reference) if reference else None
-    return position_coordinates.view(reference, activity_id, catalogue)
+    return position_coordinates.view(reference, activity_id, catalogue, conn=conn)
 
 
 @router.get('/position-coordinates/{activity_id}')
@@ -88,16 +97,36 @@ def read(identifier: UUID, request: Request):
 def driving_trip(conn, plan, lifecycle, anchor):
     if lifecycle['state'] != 'active':
         return None
-    saved = conn.execute(
-        'SELECT activity_id, selection_revision, active FROM workday_driving_trips WHERE workday_id=%s',
-        (plan['id'],),
-    ).fetchone()
+    saved = stored_driving_trip(conn, plan['id'])
     if saved is not None:
         return saved
     # Releases before 2.1 stored their current stop in the workday anchor.
     if anchor is not None and (anchor['saved_at'] >= lifecycle['started_at'] or anchor['origin'] == 'manual'):
         return {'activity_id': anchor['activity_id'], 'selection_revision': anchor['revision'], 'active': True}
     return None
+
+
+def planned_type(plan, activity):
+    return plan['classifications'].get(activity['id'], activity.get('type'))
+
+
+def can_close_after(plan, activity_id):
+    following = False
+    for activity in plan['content']['activities']:
+        if following and (planned_type(plan, activity) in DRIVING_TYPES or planned_type(plan, activity) not in SUPPORTED_TYPES
+                          or planned_type(plan, activity) in {'manual', 'Travel to', 'Travel from'}
+                          or not activity.get('start') or not activity.get('end')):
+            return False
+        if activity['id'] == str(activity_id):
+            following = True
+    return following
+
+
+def stored_driving_trip(conn, identifier):
+    return conn.execute(
+        'SELECT activity_id, selection_revision, active FROM workday_driving_trips WHERE workday_id=%s',
+        (identifier,),
+    ).fetchone()
 
 
 def save_driving_trip(conn, identifier, activity_id, revision, active):
@@ -119,19 +148,49 @@ def read_driving_trip(identifier: UUID, request: Request):
         return {'workday_id': identifier, 'trip': trip}
 
 
-@router.post('/driving-trip/finish')
-def finish_driving_trip(identifier: UUID, body: FinishTrip, request: Request):
+@router.post('/driving-trip')
+def select_driving_trip(identifier: UUID, body: SelectTrip, request: Request):
     with database() as conn:
         owner, plan = access(conn, identifier, request)
         workday_storage.require_mutable(conn, plan)
         lifecycle = workday_lifecycle_storage.current(conn, plan)
-        trip = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
+        if lifecycle['state'] != 'active':
+            raise HTTPException(409, 'Skiftet må være startet og aktivt.')
+        previous = driving_trip(conn, plan, lifecycle, latest(conn, identifier))
+        if previous and previous['active'] and previous['activity_id'] == body.activity_id:
+            return {'workday_id': identifier, 'trip': previous}
+        revision = previous['selection_revision'] if previous else 0
+        if body.selection_revision != revision:
+            raise HTTPException(409, 'Aktiv tur er endret. Hent lagret turstatus.')
+        activity = next((item for item in plan['content']['activities'] if item['id'] == str(body.activity_id)), None)
+        if activity is None or planned_type(plan, activity) not in DRIVING_TYPES:
+            raise HTTPException(422, 'Velg en planlagt kjøreetappe.')
+        save_driving_trip(conn, identifier, body.activity_id, revision + 1, True)
+        workday_storage.owned(conn, owner, identifier, request)
+        return {'workday_id': identifier, 'trip': driving_trip(conn, plan, lifecycle, None)}
+
+
+@router.post('/driving-trip/finish')
+def finish_driving_trip(identifier: UUID, body: FinishTrip, request: Request):
+    with database() as conn:
+        owner, plan = access(conn, identifier, request)
+        lifecycle = workday_lifecycle_storage.current(conn, plan)
+        trip = (stored_driving_trip(conn, identifier) if lifecycle['state'] == 'ended' and body.close_shift
+                else driving_trip(conn, plan, lifecycle, latest(conn, identifier)))
         if trip is None or trip['activity_id'] != body.activity_id or trip['selection_revision'] != body.selection_revision:
             raise HTTPException(409, 'Aktiv tur er endret. Hent lagret turstatus.')
-        if trip['active']:
-            save_driving_trip(conn, identifier, body.activity_id, body.selection_revision, False)
+        if body.close_shift and not can_close_after(plan, body.activity_id):
+            raise HTTPException(422, 'Det gjenstår eller kan gjenstå kjøring i planen.')
+        if lifecycle['state'] == 'active':
+            workday_storage.require_mutable(conn, plan)
+            if trip['active']:
+                save_driving_trip(conn, identifier, body.activity_id, body.selection_revision, False)
+                workday_outcome_storage.record_outcome(conn, identifier, body.activity_id, 'completed')
+            if body.close_shift:
+                workday_outcome_storage.close_shift(conn, plan, 'ended')
         workday_storage.owned(conn, owner, identifier, request)
-        return {'workday_id': identifier, 'trip': {**trip, 'active': False}}
+        return {'workday_id': identifier, 'trip': {**trip, 'active': False},
+                **({'shift_closed': True} if body.close_shift else {})}
 
 
 def operation(conn, operation_id):
@@ -222,11 +281,6 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                     or previous['stop_place_version'] != point['stop_place_version']):
                 raise HTTPException(409, 'Det lagrede holdepunktet må velges manuelt i denne kjøringen.')
         new_driving_leg = body.driving and body.origin == 'gps' and (not previous or previous['activity_id'] != body.activity_id)
-        if new_driving_leg:
-            order = {activity['id']: i for i, activity in enumerate(plan['content']['activities'])}
-            if call['position'] != route['start_position'] or (previous and
-                    order.get(str(previous['activity_id']), -1) >= order.get(str(body.activity_id), -1)):
-                raise HTTPException(409, 'Velg en ny forekomst manuelt før GPS-anslaget kan lagres.')
         if previous and body.origin == 'gps' and not new_driving_leg:
             before = next((value['position'] for value in route_view['calls']
                            if value['occurrence_id'] == previous['occurrence_id']), None)
@@ -272,7 +326,7 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                       route['service_date'], route['journey_id'], route['pattern_id'], call['occurrence_id'],
                       quay, parent, body.origin, evidence, asserted, now, carried))
         if body.driving and body.origin == 'manual' and lifecycle['state'] == 'active':
-            save_driving_trip(conn, identifier, body.activity_id, revision, True)
+            save_driving_trip(conn, identifier, body.activity_id, max(revision, (trip['selection_revision'] + 1) if trip else 1), True)
         elif body.driving and body.origin == 'gps':
             # Persist the selection revision when continuing a legacy anchor.
             conn.execute(

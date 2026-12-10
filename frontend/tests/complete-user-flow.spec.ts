@@ -83,7 +83,7 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
     test.setTimeout(240000);
     await test.step('Log in to the synthetic account', () => login(page));
     const a = await test.step('Import A with exact bytes, independent facts and explicit save', () => importAndSave(page, context, 'A'));
-    await button(page, 'Forberedelse og planlister').click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
     const c = await test.step('Import C with midnight facts and a separate saved identity', () => importAndSave(page, context, 'C'));
     expect(c.saved.id).not.toBe(a.saved.id);
     expect(c.imported.activities.some((row: any) => row.end?.startsWith('2030-02-09'))).toBe(true);

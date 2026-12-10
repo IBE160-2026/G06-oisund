@@ -17,12 +17,20 @@ def split_review_revision(value):
     return value, False
 
 
-def presentation(row):
+def presentation(conn, row):
     content = DraftContent.model_validate(row['content'])
+    directions = conn.execute(
+        """SELECT reference FROM workday_route_references
+           WHERE workday_id=%s AND reference->>'selection_mode'='automatic'
+             AND reference->>'status'='compatible'
+             AND reference#>>'{field_decisions,direction,mode}'='source'""",
+        (row['id'],),
+    ).fetchall()
+    projected = route_reference_storage.effective_content(content, [item['reference'] for item in directions])
     return {'id': row['id'], 'source_draft_id': row['source_draft_id'],
             'source_revision': row['source_revision'], 'confirmed_at': row['confirmed_at'],
             'final_end': row['final_end'], 'expires_at': row['expires_at'], 'state': 'confirmed',
-            'draft': draft_storage.normalize_content(row['content']),
+            'draft': projected.model_dump(mode='json'),
             'acknowledgements': row['acknowledgements'], 'classifications': row['classifications'],
             'unknowns': assessment(content, row['classifications'], row['assessment_policy_version'])['unknowns']}
 
@@ -117,7 +125,9 @@ def confirm(request, identifier, body):
         if plan:
             if op['payload_hash'] != digest:
                 raise HTTPException(409, 'Bekreftelsesforsøket har andre beslutninger.')
-            return presentation(plan)
+            result = presentation(conn, plan)
+            owned(conn, owner, plan['id'], request)
+            return result
         if source['revision'] != body.expected_revision:
             raise HTTPException(409, 'Utkastet er endret. Gjennomgå den lagrede versjonen på nytt.')
         route_revision, legacy_import = split_review_revision(op['route_revision'])
@@ -156,33 +166,42 @@ def confirm(request, identifier, body):
                                 (row['id'], digest, row['expires_at'], body.operation_id, row['expires_at'], identifier, body.expected_revision)).fetchone()
         if not accepted:
             raise HTTPException(410, 'Utkastet, forsøket eller planens frist er utløpt.')
+        result = presentation(conn, row)
         auth.session(conn, request)
-        return presentation(row)
+        return result
 
 
 def lookup(request, identifier):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
         _, _, plan = operation(conn, owner, identifier, request)
+        result = presentation(conn, plan) if plan else None
         auth.session(conn, request)
         if plan:
             owned(conn, owner, plan['id'], request)
-        return {'state': 'accepted' if plan else 'pending', 'result': presentation(plan) if plan else None}
+        return {'state': 'accepted' if plan else 'pending', 'result': result}
 
 
 def read(request, identifier):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
         plan = owned(conn, owner, identifier, request)
+        result = presentation(conn, plan)
         auth.session(conn, request)
         owned(conn, owner, identifier, request)
-        return presentation(plan)
+        return result
 
 
 def listing(request, cursor=None):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
-        rows = conn.execute("SELECT id,source_draft_id,source_revision,content->>'service_date' AS service_date,expires_at FROM workdays WHERE owner=%s AND expires_at > clock_timestamp() AND (%s::uuid IS NULL OR id > %s) ORDER BY id LIMIT 51", (owner, cursor, cursor)).fetchall()
+        rows = conn.execute(
+            """SELECT w.id, w.source_draft_id, w.source_revision, w.content->>'service_date' AS service_date,
+                      w.expires_at, coalesce(l.state, 'confirmed') AS state
+               FROM workdays w LEFT JOIN workday_lifecycles l ON l.workday_id=w.id
+               WHERE w.owner=%s AND w.expires_at > clock_timestamp() AND (%s::uuid IS NULL OR w.id > %s)
+               ORDER BY w.id LIMIT 51""", (owner, cursor, cursor),
+        ).fetchall()
         auth.session(conn, request)
         final_now = conn.execute('SELECT clock_timestamp() AS now').fetchone()['now']
         scanned_cursor = rows[-1]['id'] if len(rows) > 50 else None

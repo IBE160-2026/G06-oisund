@@ -170,6 +170,7 @@ class WorkdayRecord(StrictModel):
 
 
 class WorkdaySummary(StrictModel):
+    state: Literal['confirmed', 'active', 'ended', 'aborted']
     id: UUID
     source_draft_id: UUID
     source_revision: int

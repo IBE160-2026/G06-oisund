@@ -46,7 +46,7 @@ class FieldDecisions(StrictModel):
 
 
 class SelectedRoute(StrictModel):
-    line_code: str | None = Field(default=None, pattern=r'^(?:X?[0-9]{2}|26B|413)$')
+    line_code: str | None = Field(default=None, pattern=route_catalogue.LINE_CODE_PATTERN)
     journey_id: JourneyID
     source_sha256: Digest
     start_position: Position
@@ -136,6 +136,7 @@ def resolve_imported(conn, draft, previous=None):
 
 def effective_content(content, references):
     directions = {}
+    automatic = set()
     for reference in references:
         if reference['status'] == 'incompatible':
             continue
@@ -144,11 +145,14 @@ def effective_content(content, references):
             directions[reference['activity_id']] = choice['manual'][:100]
         elif choice['mode'] == 'source':
             directions[reference['activity_id']] = import_route_matching.direction_label(reference, reference['start_position'])[0]
+            if reference.get('selection_mode') == 'automatic':
+                automatic.add(reference['activity_id'])
     if not directions:
         return content
     return content.model_copy(update={'activities': [
         activity.model_copy(update={'direction': directions[str(activity.id)]})
-        if not (activity.direction or '').strip() and str(activity.id) in directions else activity
+        if str(activity.id) in directions and (str(activity.id) in automatic or not (activity.direction or '').strip())
+        else activity
         for activity in content.activities
     ]})
 
@@ -208,7 +212,8 @@ def selection_status(journey, selection, activity, day):
             or (activity.end and to_time and datetime.fromisoformat(activity.end) != to_time)
             or not first['boarding'] or not last['alighting']):
         return 'incompatible'
-    if (day['coverage'] == 'complete' and comparable(activity, route_catalogue.code_for(journey['line_id']))
+    if (day['source_state'] == 'available' and day['coverage'] == 'complete'
+            and comparable(activity, route_catalogue.code_for(journey['line_id']))
             and [selection.start_position, selection.end_position] in exact_ranges(journey, activity)):
         return 'compatible'
     return 'unverified'

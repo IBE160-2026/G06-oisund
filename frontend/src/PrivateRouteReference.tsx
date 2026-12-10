@@ -36,14 +36,19 @@ const importOutcomes = {
 } as const;
 export type ImportRouteMatch = { activity_id: string } & (
   { outcome: keyof typeof importOutcomes } |
-  { outcome: 'matched'; direction: string; destination: string; journey_id: string; start_position: number; end_position: number; source_state?: SourceState; provider?: string }
+  { outcome: 'matched'; direction: string; effectiveDirection?: string | null; destination: string; journey_id: string; start_position: number; end_position: number; source_state?: SourceState; provider?: string }
 );
 export type DraftRoutes = { draft_id: string; draft_revision: number; route_revision: number; references: Reference[]; outdated: Reference[]; import_matches?: ImportRouteMatch[] };
 
 export function routeMatchDescription(match: ImportRouteMatch, directionOverride?: string | null) {
   if (match.outcome !== 'matched') return importOutcomes[match.outcome];
-  return [activityFactMissing(directionOverride) ? match.direction : directionOverride, match.destination,
+  const raw = !activityFactMissing(directionOverride) && directionOverride !== match.direction ? `I utkastet: ${directionOverride}` : null;
+  const effective = match.effectiveDirection !== undefined && match.effectiveDirection !== match.direction
+    && (!raw || match.effectiveDirection !== directionOverride) ? `Valgt retning: ${match.effectiveDirection ?? 'ukjent'}` : null;
+  return [match.direction, match.destination,
     `stopp ${match.start_position}–${match.end_position}`,
+    raw,
+    effective,
     match.source_state === 'stale' ? 'Kilde sist observert for over 24 timer siden' : null].filter(Boolean).join(' · ');
 }
 
@@ -76,7 +81,8 @@ export function withRouteDirections(content: Saved['draft'], references: Referen
   const byActivity = new Map(references.map(reference => [reference.activity_id, reference]));
   return { ...content, activities: content.activities.map(activity => {
     const reference = byActivity.get(activity.id);
-    if (!reference || reference.status === 'incompatible' || !activityFactMissing(activity.direction)) return activity;
+    if (!reference || reference.status === 'incompatible'
+        || reference.selection_mode !== 'automatic' && !activityFactMissing(activity.direction)) return activity;
     const choice = reference.field_decisions.direction;
     const value = choice.mode === 'source' ? direction(reference.direction) : choice.mode === 'manual' ? Array.from(choice.manual ?? '').slice(0, 100).join('') : null;
     return value ? { ...activity, direction: value } : activity;
@@ -87,9 +93,10 @@ export function savedImportMatches(content: Saved['draft'], routes: DraftRoutes)
   const matches = [...(routes.import_matches ?? [])];
   for (const ref of routes.references) {
     const activity = activities.find(row => row.id === ref.activity_id && row.type === 'trip');
-    if (!activity?.direction || ref.status === 'incompatible') continue;
+    if (!activity || ref.status === 'incompatible') continue;
     const destination = referenceDestination(ref) ?? '';
-    matches.push({ activity_id: ref.activity_id, outcome: 'matched', direction: activity.direction, destination,
+    matches.push({ activity_id: ref.activity_id, outcome: 'matched', direction: direction(ref.direction),
+      effectiveDirection: activity.direction ?? null, destination,
       journey_id: ref.journey_id, start_position: ref.start_position, end_position: ref.end_position,
       source_state: ref.comparison === 'stale' ? 'stale' : ref.source_state, provider: ref.provenance.provider });
   }
@@ -118,7 +125,7 @@ const validTime = (value: any): value is Time | null => value === null || value 
   && Number.isInteger(value.day_offset) && (value.calendar_time === null || typeof value.calendar_time === 'string')
   && (value.utc === null || typeof value.utc === 'string' && Number.isFinite(Date.parse(value.utc)));
 const validJourney = (value: any): value is Journey => value && typeof value.journey_id === 'string'
-  && /^TRO:Line:1_(?:[0-9]{2}|413)$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
+  && /^TRO:Line:1_(?:[0-9]{2}|413|550)$/.test(value.line_id) && typeof value.pattern_id === 'string' && ['outbound', 'inbound'].includes(value.direction)
   && typeof value.headsign === 'string' && typeof value.service_date === 'string'
   && Array.isArray(value.calls) && value.calls.length >= 2 && value.calls.length <= 120
   && value.calls.every((call: any, i: number) => call?.position === i + 1 && typeof call.name === 'string'
@@ -149,7 +156,7 @@ const draftPath = (draft: Saved) => scope(draft) + '/route-references?revision='
 const pilotDate = (value: string | null) => !!value && /^2026-11-2[3-9]$/.test(value);
 
 export const routeDate = (value: string | null) => pilotDate(value) || !!value && value >= '2026-11-30';
-const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44'.split(' ');
+const cityLines = '20 21 22 X23 24 26 26B X27 28 X29 30 X31 X32 33 34 X35 X36 40 42 X43 X44 413 550'.split(' ');
 
 function CityLine({ value, select, disabled }: { value: string; select: (value: string) => void; disabled: boolean }) {
   return <label>Linje <select disabled={disabled} value={value} onChange={event => select(event.target.value)}>

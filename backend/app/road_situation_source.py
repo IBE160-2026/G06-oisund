@@ -1,7 +1,7 @@
 """Bounded ingest of the public SituationSimple publication for Tromsø."""
 
 import argparse
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 import json
@@ -10,8 +10,10 @@ import re
 import sys
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
+from zoneinfo import ZoneInfo
 
 from .road_evidence import NoRedirect, reject_json_constant, unique_json_members
+from .road_area_evidence import PILOT_BOX
 
 
 BASE = 'https://ogckart-sn1.atlas.vegvesen.no/datex_3_1/ows'
@@ -28,7 +30,14 @@ GEOMETRIES = {
     'Polygon': (1, 4), 'MultiPolygon': (1, 1, 4),
 }
 ROAD = re.compile(r'^([ERFKSP])V?([1-9][0-9]{0,6})(?=\s|$)')
-FIELD = (18.70, 69.59, 19.14, 69.77)
+FIELD = PILOT_BOX
+# Frozen December 7 SituationSimple revision describes work on the cycle lane.
+# The field operator observed no signed restriction during ordinary travel.
+BRIDGE_CYCLE_RECORD = '36e58806-8940-4526-a77a-a6e7b159aa41_1'
+BRIDGE_CYCLE_REVISION = 'e62721ada0ebf6e9e29203b84bd3d7adb5a16bdf71fe59e129964d98fbe6e2fa'
+BRIDGE_CYCLE_INTERVAL = ('2026-11-19T23:00:00+00:00', '2026-12-19T22:59:00+00:00')
+BRIDGE_DAYTIME = (time(7), time(19))
+OSLO = ZoneInfo('Europe/Oslo')
 
 
 class GeometryBudget:
@@ -66,10 +75,11 @@ def instant(value):
     return parsed.astimezone(UTC) if parsed.utcoffset() is not None else None
 
 
-def road_number(value):
+def road_number(value, *, whole=False):
     if not isinstance(value, str):
         return None
-    match = ROAD.match(value.upper().strip())
+    value = value.upper().strip()
+    match = ROAD.fullmatch(value) if whole else ROAD.match(value)
     return ''.join(match.groups()) if match else None
 
 
@@ -130,6 +140,23 @@ def bounded_events(events):
             remaining -= size
             result.append(dict(event, geometry_points=size) if size else event)
     return result
+
+
+def active_periods(properties, start, end):
+    if start is None or end is None:
+        return None
+    value = properties.get('activePeriods')
+    count = properties.get('numPeriods')
+    if not isinstance(value, str) or not 0 < len(value) <= 8192 or type(count) is not int or not 0 < count <= 128:
+        return None
+    pairs = re.findall(r'\[([^,\[\]]+),([^,\[\]]+)\]', value)
+    if len(pairs) != count or ''.join(f'[{left},{right}]' for left, right in pairs) != value:
+        return None
+    periods = [(instant(left), instant(right)) for left, right in pairs]
+    if any(not left or not right or left >= right or start and left < start or end and right > end
+           for left, right in periods):
+        return None
+    return [[left.isoformat(), right.isoformat()] for left, right in sorted(periods)]
 
 
 def parse(raw, header_date, now):
@@ -216,11 +243,14 @@ def parse(raw, header_date, now):
         start, end = instant(properties.get('startTime')), instant(properties.get('endTime'))
         if start is not None and end is not None and start >= end:
             start = end = None
-        event = {'record': record, 'situation': situation, 'road': road_number(properties.get('roadNumber')),
+        event = {'record': record, 'situation': situation, 'road': road_number(properties.get('roadNumber'), whole=True),
                  'bounds': bbox, 'point': bool(geometry and geometry['type'] in ('Point', 'MultiPoint')),
                  'speed_management': properties.get('situationType') == 'SpeedManagement',
                  'linework': linework, 'start': start.isoformat() if start else None,
                  'end': end.isoformat() if end else None}
+        periods = active_periods(properties, start, end)
+        if periods:
+            event['periods'] = periods
         # Tie approval to the exact publisher record as well as its normalized location.
         properties_basis = {key: item for key, item in properties.items()
                             if key not in ('_id', 'pubId', 'startJsonTime', 'endJsonTime')}
@@ -234,13 +264,38 @@ def parse(raw, header_date, now):
             'events': sorted(events, key=lambda event: event['record'])}
 
 
+def event_intervals(event):
+    values = event.get('periods')
+    if isinstance(values, list) and values:
+        parsed = [(instant(left), instant(right)) for left, right in values]
+        if all(left and right and left < right for left, right in parsed):
+            # The publisher closes intervals that span midnight at 23:59:59.
+            return [(left, right + timedelta(seconds=1) if right.minute == right.second == 59 else right)
+                    for left, right in parsed]
+    return [(instant(event['start']), instant(event['end']))]
+
+
 def active(events, now):
-    result = []
-    for event in events:
-        start, end = instant(event['start']), instant(event['end'])
-        if (start is None or start <= now) and (end is None or now < end):
-            result.append(event)
-    return result
+    return [event for event in events if any((left is None or left <= now) and (right is None or now < right)
+                                             for left, right in event_intervals(event))]
+
+
+def next_change(events, now):
+    return min((stamp for event in events for interval in (*event_intervals(event), *bridge_daytime_intervals(event, now))
+                for stamp in interval if stamp is not None and stamp > now), default=None)
+
+
+def bridge_daytime_intervals(event, now):
+    if (event.get('record') != BRIDGE_CYCLE_RECORD or event.get('revision') != BRIDGE_CYCLE_REVISION
+            or event.get('road') != 'F862' or event.get('geometry_unqualified') or event.get('periods')
+            or (event['start'], event['end']) != BRIDGE_CYCLE_INTERVAL):
+        return ()
+    start, end = map(instant, BRIDGE_CYCLE_INTERVAL)
+    local = now.astimezone(OSLO).date()
+    return tuple((max(start, left), min(end, right)) for offset in range(2)
+                 for left, right in [tuple(datetime.combine(local + timedelta(days=offset), clock, OSLO)
+                                           for clock in BRIDGE_DAYTIME)]
+                 if max(start, left) < min(end, right) and now < min(end, right))
 
 
 def affects(event, road_reference, edge_bounds):
@@ -278,29 +333,47 @@ def metric(points):
     return [(lon * 38_600, lat * 111_200) for lon, lat, *_ in points]
 
 
-def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None):
+def geometry_groups(event):
+    limit = 16
+    return [(bounds(line[start:start + limit + 1]), metric(line[start:start + limit + 1]))
+            for line in event.get('linework') or () for start in range(0, max(1, len(line) - 1), limit)]
+
+
+def affects_edge(event, road_reference, shape, *, edge_bounds=None, budget=None, reviewed=None, groups=None,
+                 now=None, registered=False):
+    road = road_number(road_reference)
+    if road and event['road'] and road != event['road']:
+        return False
+    if registered and road == 'F862' and now is not None and any(
+            start <= now < end for start, end in bridge_daytime_intervals(event, now)):
+        return False
     if budget is not None and not budget.take(1):
         return True
     if reviewed and event['speed_management'] and not event.get('geometry_unqualified') \
             and reviewed.get(event['record']) == event['revision']:
         return False
-    if event['bounds'] is None and road_reference is None:
+    if event['bounds'] is None and road is None:
         return True
-    if not affects(event, road_reference, edge_bounds if edge_bounds is not None else bounds(shape)):
+    extent = edge_bounds if edge_bounds is not None else bounds(shape)
+    if not affects(event, road_reference, extent):
         return False
     linework = event.get('linework')
     if not linework:
         return True
-    if budget is not None:
-        points = event.get('geometry_points')
-        if points is None:
-            points = linework_size(linework, MAX_EVENT_POINTS)
-        if points is None or not budget.take(len(shape) * points):
-            return True
-    segments = metric(shape)
     radius = 280 if event['point'] else 80
-    for line in linework:
-        reported = metric(line)
+    margin_lon, margin_lat = radius / 38_600, radius / 111_200
+    west, south, east, north = extent
+    # Adjacent groups share a vertex. Removing groups that cannot be inside
+    # the metric search radius leaves every segment comparison that can match.
+    nearby = [line for (x1, y1, x2, y2), line in (groups if groups is not None else geometry_groups(event))
+              if west <= x2 + margin_lon and east >= x1 - margin_lon
+              and south <= y2 + margin_lat and north >= y1 - margin_lat]
+    if budget is not None and not budget.take(len(shape) * sum(map(len, nearby))):
+        return True
+    if not nearby:
+        return False
+    segments = metric(shape)
+    for reported in nearby:
         for start, end in zip(segments, segments[1:]):
             if len(reported) == 1 and point_distance(reported[0], start, end) <= radius:
                 return True
@@ -316,7 +389,7 @@ def publish(snapshot, now):
     with database() as conn:
         row = conn.execute(
             '''INSERT INTO public_road_situation_snapshots VALUES (%s, %s, %s, %s)
-               ON CONFLICT (observed_at) DO UPDATE SET sha256 = public_road_situation_snapshots.sha256
+               ON CONFLICT (observed_at) DO UPDATE SET source_url = EXCLUDED.source_url
                WHERE public_road_situation_snapshots.sha256 = EXCLUDED.sha256 RETURNING observed_at''',
             (instant(snapshot['observed_at']), snapshot['sha256'], snapshot['url'], Jsonb(snapshot['events'])),
         ).fetchone()
@@ -326,8 +399,9 @@ def publish(snapshot, now):
 
 
 def latest(conn, now):
-    row = conn.execute('SELECT events, observed_at FROM public_road_situation_snapshots WHERE observed_at <= %s '
-                       'ORDER BY observed_at DESC LIMIT 1', (now,)).fetchone()
+    row = conn.execute('SELECT events, observed_at FROM public_road_situation_snapshots '
+                       'WHERE observed_at <= %s AND source_url = %s '
+                       'ORDER BY observed_at DESC LIMIT 1', (now, url())).fetchone()
     if row is None:
         return [], None
     expires = row['observed_at'] + LEASE
@@ -339,7 +413,8 @@ def status(now):
 
     with database() as conn:
         row = conn.execute('SELECT observed_at, sha256, events FROM public_road_situation_snapshots '
-                           'WHERE observed_at <= %s ORDER BY observed_at DESC LIMIT 1', (now,)).fetchone()
+                           'WHERE observed_at <= %s AND source_url = %s '
+                           'ORDER BY observed_at DESC LIMIT 1', (now, url())).fetchone()
     if row is None:
         return {'state': 'missing', 'observed_at': None, 'records': 0}
     observed = row['observed_at']
@@ -349,8 +424,9 @@ def status(now):
 
 
 def fetch():
-    request = Request(url(), headers={'Accept': 'application/json', 'Accept-Encoding': 'identity',
-                                      'User-Agent': 'IBE160-Bussassistent-road-situations'})
+    source_url = url()
+    request = Request(source_url, headers={'Accept': 'application/json', 'Accept-Encoding': 'identity',
+                                          'User-Agent': 'IBE160-Bussassistent-road-situations'})
     with build_opener(NoRedirect()).open(request, timeout=15) as response:
         if (response.status != 200 or response.headers.get_content_type() != 'application/json'
                 or response.headers.get('Content-Encoding', 'identity').lower() != 'identity'):
@@ -358,7 +434,7 @@ def fetch():
         raw = response.read(MAX_BYTES + 1)
         header = response.headers['Date']
     parse(raw, header, datetime.now(UTC))
-    return {'http_date': header, 'geojson': raw.decode('utf-8')}
+    return {'url': source_url, 'http_date': header, 'geojson': raw.decode('utf-8')}
 
 
 def main():
@@ -379,6 +455,8 @@ def main():
     if len(raw) > limit:
         raise ValueError('DATEX transport bundle exceeds its byte limit')
     bundle = json.loads(raw, object_pairs_hook=unique_json_members)
+    if bundle.get('url') != url():
+        raise ValueError('DATEX transport bundle does not cover the current field area')
     now = datetime.now(UTC)
     snapshot = parse(bundle['geojson'].encode(), bundle['http_date'], now)
     publish(snapshot, now)

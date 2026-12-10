@@ -41,7 +41,7 @@ docker compose -p ibe160-v2-owner -f compose.v2.yaml exec private-api python -m 
 2. Importen skal vise 11. januar 2030, seks aktiviteter og to rutetreff. Linje 28, tur 1010, går 07.25–08.09 fra Solligården til Hamna skole øst og viser **Inngående · Hamna via sentrum**. Linje 28, tur 1023, går 08.09–08.59 fra Hamna skole øst til Solligården og viser **Utgående · Solligården via sentrum**.
 3. Velg **Alt stemmer – lagre og fortsett**. Kontroller de samme rutene i den lagrede versjonen. Velg **Bekreft gjennomgått plan**. Begge rutene har entydige treff.
 4. I **Dagen din** fyller du inn **Fysisk buss**, for eksempel `1270`, og velger **Lagre fysisk buss**. Velg **Start skift** og **Bekreft skiftstart**. Faktisk skiftstart registreres hos den lokale serveren.
-5. I kjørevisningen viser **Første avgang** linje 28, Solligården og 07.25. Velg **Klar på første stopp**. Første stopp er Solligården. De neste to i den lokale demonstrasjonsruta er Forsvarsmuseet og Durmålselva. **Til Dagen din** og **Gjenoppta kjøring** lar deg bytte visning mens skiftet fortsetter.
+5. Første kjøreetappe er tomkjøring fra Garasje Gimle til Solligården kl. 06.59. Velg **Åpne tur**, og velg **Avslutt tur** når du har kommet fram. Deretter viser kjørevisningen linje 28 fra Solligården kl. 07.25. Velg **Klar på første stopp**. De neste to stoppene i den lokale demonstrasjonsruta er Forsvarsmuseet og Durmålselva. **Til Dagen din** og **Gjenoppta kjøring** lar deg bytte visning mens skiftet fortsetter.
 
 Konto, PDF og lagring kjører på din egen PC. For synlig kjøreprøve med styrt nettleserklokke og sammenhengende simulert GPS, kjør denne kommandoen fra repoets rot mens appen kjører. Prøven bruker Microsoft Edge på Windows.
 

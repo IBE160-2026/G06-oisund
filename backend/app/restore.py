@@ -43,7 +43,7 @@ def inspect(conn):
         raise ValueError('Unsupported restore tables')
     # Canonical per-row SHA256, streamed in stable order. Passwords, sessions,
     # proofs, rate history and audit are intentionally outside business equality.
-    excluded = {'private_migrations', 'sessions', 'security_settings', 'login_limits',
+    excluded = {'private_migrations', 'sessions', 'session_driving_resume', 'security_settings', 'login_limits',
                 'recovery_proofs', 'recovery_audit', 'automatic_notice_feed', 'automatic_notice_sources',
                 'automatic_notice_identities', 'public_route_days', 'public_quay_versions', 'public_road_area_versions',
                 'public_road_situation_snapshots'}

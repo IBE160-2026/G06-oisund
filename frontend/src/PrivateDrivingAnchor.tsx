@@ -3,10 +3,9 @@ import { privateNow } from './privateClock';
 import { readStopProjection, usePositionAnchor, type PositionAnchorContinuity, type SavedStopAnchor,
   type StopAuthority, type StopProjection } from './positionAnchorClient';
 
-export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, saved, lock, disabled = false, preferredStop, manualSelection = false}: {
-  authority: StopAuthority; continuity: PositionAnchorContinuity; firstOnly?: boolean;
-  saved: (anchor: SavedStopAnchor) => void; lock?: (value: boolean) => void; disabled?: boolean;
-  preferredStop?: string; manualSelection?: boolean;
+export function PrivateDrivingAnchor({authority, continuity, saved, lock, disabled = false, firstOnly = false}: {
+  authority: StopAuthority; continuity: PositionAnchorContinuity;
+  saved: (anchor: SavedStopAnchor) => void; lock?: (value: boolean) => void; disabled?: boolean; firstOnly?: boolean;
 }) {
   const [projection, setProjection] = useState<StopProjection>();
   const [selected, setSelected] = useState('');
@@ -23,14 +22,13 @@ export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, 
         const view = readStopProjection(value, scope);
         if (view.terminal || !view.route?.compatible) throw Error();
         setProjection(view);
-        setSelected(preferredStop && view.calls.some(item => item.occurrence_id === preferredStop)
-          ? preferredStop : manualSelection ? '' : view.calls[0]?.occurrence_id ?? '');
+        setSelected('');
       }).catch(() => { if (mounted) setUnavailable(true); });
     return () => { mounted = false; };
   }, [authority.workdayId, authority.activityId]);
   useEffect(() => { lock?.(anchor.pending || anchor.writing); return () => lock?.(false); }, [lock, anchor.pending, anchor.writing]);
-  const call = projection?.calls.find(item => item.occurrence_id === selected);
-  const qualified = call?.quay_id && call.stop_place_id;
+  const call = firstOnly ? projection?.calls[0] : projection?.calls.find(item => item.occurrence_id === selected);
+  const qualified = call?.quay_id && call.stop_place_id && (!firstOnly || call.coordinates);
   const blocked = disabled || anchor.loading || anchor.writing || (!anchor.pending && (!qualified || !anchor.canRecordManual()));
   async function confirm() {
     const route = projection?.route;
@@ -45,14 +43,16 @@ export function PrivateDrivingAnchor({authority, continuity, firstOnly = false, 
   return <div className={firstOnly ? 'ready-at-stop' : 'day-stop-choice'}>
     {!firstOnly && projection && <label>Holdeplass<select aria-label="Holdeplass" value={selected} disabled={disabled || anchor.pending}
       onChange={event => setSelected(event.target.value)}>
-      {manualSelection && <option value="">Velg hvor du er</option>}
+      <option value="">Velg hvor du er</option>
       {projection.calls.map(item => <option key={item.occurrence_id} value={item.occurrence_id}
         disabled={!item.quay_id || !item.stop_place_id}>Stopp {item.position} · {item.name ?? 'Ukjent'}</option>)}
     </select></label>}
     <button type="button" className={firstOnly ? 'ready-button' : undefined} disabled={blocked || unavailable} onClick={() => void confirm()}>
       {firstOnly ? 'Klar på første stopp' : 'Bruk valgt stopp'}
     </button>
-    {projection && !qualified && <p>Velg et stopp med bekreftet plattform i Dagen din.</p>}
-    {(unavailable || anchor.message) && <p role="status">{unavailable ? 'Holdeplassene for turen kunne ikke bekreftes.' : anchor.message}</p>}
+    {!firstOnly && projection && !qualified && <p>Velg et stopp med bekreftet plattform i Dagen din.</p>}
+    {(unavailable || firstOnly && projection && !qualified || anchor.message) && <p role="status">
+      {unavailable || firstOnly && !qualified ? 'Holdeplassene for turen kunne ikke bekreftes.' : anchor.message}
+    </p>}
   </div>;
 }

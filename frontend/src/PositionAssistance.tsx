@@ -216,7 +216,7 @@ export function DrivingFullscreenButton({enter, restore = false}: {enter: () => 
     document.addEventListener('fullscreenchange', changed);
     return () => document.removeEventListener('fullscreenchange', changed);
   }, []);
-  return needed ? <button type="button" onClick={enter}>{restore ? 'Tilbake til fullskjerm' : 'Fullskjerm'}</button> : null;
+  return needed ? <button type="button" onClick={enter}>{restore ? 'Gjenopprett fullskjerm' : 'Fullskjerm'}</button> : null;
 }
 
 function PositionDiagnostics({source, retry}: {source: PositionSource; retry: () => void}) {

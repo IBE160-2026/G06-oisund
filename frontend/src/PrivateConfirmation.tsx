@@ -17,9 +17,10 @@ import { effectiveDuty, activityFactMissing, displayFact, currentUncertainty } f
 type Review = { operation_id: string; operation_expires_at: string; draft_id: string; revision: number; draft: Content; blockers: string[]; unknowns: { id: string; label: string }[]; classifications_required: string[]; supported_types: string[]; final_end: string | null; expires_at: string | null };
 type Decisions = { operation_id: string; expected_revision: number; expected_route_revision?: number; acknowledgements: string[]; classifications: Record<string, string> };
 export type Plan = { id: string; source_draft_id: string; source_revision: number; confirmed_at: string; final_end: string; expires_at: string; state: 'confirmed'; draft: Content; acknowledgements: string[]; classifications: Record<string, string>; unknowns: { id: string; label: string }[] };
-type Summary = Pick<Plan, 'id' | 'source_draft_id' | 'source_revision' | 'expires_at'> & { service_date: string | null };
+type Summary = Pick<Plan, 'id' | 'source_draft_id' | 'source_revision' | 'expires_at'> & { service_date: string | null; state?: 'confirmed' | 'active' | 'ended' | 'aborted' };
+const historical = (item: Summary) => item.state === 'ended' || item.state === 'aborted';
 type Deletion = { id: string; expires_at: string; body: { operation_id: string; source_revision: number } };
-type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan'; showPlan: () => void; showPreparation: () => void; editActivity: (id: string) => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
+type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan' | 'history'; showPlan: () => void; showHistory: () => void; showPreparation: () => void; editActivity: (id: string) => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
 const uuid = (v: any): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const canonical = (v: any): string => JSON.stringify(v, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 const live = (v: any) => typeof v === 'string' && Number.isFinite(Date.parse(v)) && Date.parse(v) > privateNow();
@@ -59,7 +60,7 @@ export function Facts({ content, classifications = {}, historical = false }: { c
     </>;
 }
 
-export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt }: Props) {
+export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showHistory, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt, workspaceOpening, resumePending, resumeChecked }: Props & { workspaceOpening: boolean; resumePending: boolean; resumeChecked: () => void }) {
   const [noticeReaderOpen, setNoticeReaderOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(0);
   const [openLists, setOpenLists] = useState<Set<string>>(() => new Set());
@@ -115,29 +116,45 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const reviewRead = useRef<{ selected: string; generation: number } | null>(null);
   const planRead = useRef<{ id: string; generation: number } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const resumeChecked = useRef(false);
+  const [resumeError, setResumeError] = useState(false);
+  const [resumeRetry, setResumeRetry] = useState(0);
   useEffect(() => {
-    if (suspended || !workspaceVisible || resumeChecked.current) return;
-    if (screen !== 'upload' || plan) { resumeChecked.current = true; return; }
+    if (suspended || !workspaceVisible || !resumePending) return;
+    if (screen !== 'upload' || plan) { resumeChecked(); return; }
     let active = true;
+    let timer: number | undefined;
+    const delays = [750, 1500, 3000];
+    let attempts = 0;
+    setResumeError(false);
     const version = presentation.current.version, baseline = reading.current;
     const valid = () => active && alive.current && reading.current === baseline
       && presentation.current.version === version && !busLockedRef.current;
-    void (async () => {
+    const restore = async () => {
       try {
         const pointer = readDrivingResume(await request('/driving-resume'));
         if (!valid()) return;
-        if (!pointer.workday_id) { resumeChecked.current = true; return; }
-        const value = await request('/workdays/' + pointer.workday_id);
-        if (!valid() || !validPlan(value) || value.id !== pointer.workday_id) return;
-        resumeChecked.current = true;
-        setResumePlan(value.id);
-        setPlan(value);
-        showPlan();
-      } catch { /* A manual plan can still be opened from the list. */ }
-    })();
-    return () => { active = false; };
-  }, [suspended, workspaceVisible, screen, plan]);
+        if (pointer.workday_id) {
+          const value = await request('/workdays/' + pointer.workday_id);
+          if (!valid()) return;
+          if (!validPlan(value) || value.id !== pointer.workday_id) throw Error();
+          setResumePlan(value.id);
+          setPlan(value);
+          showPlan();
+        }
+        resumeChecked();
+      } catch (error: any) {
+        if (!valid()) return;
+        if ([404, 410].includes(error?.status)) resumeChecked();
+        else if (error?.status !== 401) {
+          const delay = delays[attempts++];
+          if (delay === undefined) setResumeError(true);
+          else timer = window.setTimeout(() => void restore(), delay);
+        }
+      }
+    };
+    void restore();
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [suspended, workspaceVisible, screen, plan, resumePending, resumeRetry]);
   const selected = saved ? saved.id + ':' + saved.revision : '';
   useEffect(() => { availabilityRef.current = { bus: true, start: true }; setPlanAvailable(true); }, [plan?.id, planOpen]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -201,7 +218,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     } catch (error: any) { if (alive.current && generation === reading.current && !deletionRef.current) { if (afterConfirmation && error?.status !== 401) setMessage('Planen er bekreftet. Planlisten kunne ikke oppdateres. Prøv Oppdater planlisten.'); else failure(error); } }
     finally { if (alive.current && generation === reading.current) setBusy(false); }
   }
-  useEffect(() => { void list(); }, []);
+  useEffect(() => { if (screen === 'upload' || screen === 'history') void list(); }, [screen]);
   async function begin() {
     if (!saved || !clean || pending || deletionRef.current || busLockedRef.current) return;
     const generation = epoch.current;
@@ -293,7 +310,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     const generation = ++reading.current;
     const read = { id, generation }; planRead.current = read;
     setBusy(true);
-    try { const value = await request('/workdays/' + id); if (!alive.current || generation !== reading.current || openingScreen !== presentation.current.version || deletionRef.current || busLockedRef.current) return; const summary = items.find(item => item.id === id); if (!validPlan(value) || value.id !== id || !summary || value.source_draft_id !== summary.source_draft_id || value.source_revision !== summary.source_revision || value.draft.service_date !== summary.service_date || Date.parse(value.expires_at) > Date.parse(summary.expires_at)) throw Error(); setPlanOpen(current => current + 1); setPlan(value); showPlan(); setMessage('Bekreftet plan åpnet. Fristen er uendret.'); title.current?.focus(); }
+    try { const value = await request('/workdays/' + id); if (!alive.current || generation !== reading.current || openingScreen !== presentation.current.version || deletionRef.current || busLockedRef.current) return; const summary = items.find(item => item.id === id); if (!validPlan(value) || value.id !== id || !summary || value.source_draft_id !== summary.source_draft_id || value.source_revision !== summary.source_revision || value.draft.service_date !== summary.service_date || Date.parse(value.expires_at) > Date.parse(summary.expires_at)) throw Error(); setPlanOpen(current => current + 1); setPlan(value); if (historical(summary)) showHistory(); else showPlan(); setMessage('Bekreftet plan åpnet. Fristen er uendret.'); title.current?.focus(); }
     catch (error: any) { if (alive.current && generation === reading.current && !deletionRef.current) { if ([404, 410].includes(error?.status)) setPlan(current => current?.id === id ? null : current); failure(error); } }
     finally { if (planRead.current === read) planRead.current = null; if (alive.current && generation === reading.current) setBusy(false); }
   }
@@ -368,7 +385,15 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
       }
     } finally { if (alive.current) setBusy(false); }
   }
-  return <section className="private-confirmation" aria-label="Bekreft plan" aria-busy={busy}>
+  return <>
+    {resumePending && <div>
+      <p role="status">{resumeError ? 'Kunne ikke kontrollere lagret kjøring.' : 'Kontrollerer om kjøring skal gjenopptas …'}</p>
+      {resumeError && <div className="controls">
+        <button type="button" onClick={() => setResumeRetry(value => value + 1)}>Kontroller lagret kjøring igjen</button>
+        <button type="button" onClick={resumeChecked}>Åpne arbeidsrommet</button>
+      </div>}
+    </div>}
+    <section className="private-confirmation" hidden={workspaceOpening} aria-label="Bekreft plan" aria-busy={busy}>
     <p role="status" aria-label="Bekreftelsesstatus">{message}</p>
     <div hidden={screen !== 'approval' || notices.screen !== 'day'}>
     <h2 ref={title} tabIndex={-1}>Gjennomgå og bekreft</h2>
@@ -396,18 +421,19 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     </div>
     <div hidden={screen === 'plan' && noticeReaderOpen}><NoticeScreens visible={screen !== 'plan' || !noticeReaderOpen} notices={notices} serviceDate={plan?.draft.service_date ?? null} back={() => notices.navigate('day')} /></div>
 
-    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={screen !== 'plan' || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
+    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={(screen !== 'plan' && !(screen === 'history' && items.some(item => item.id === plan.id && historical(item)))) || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); if (screen !== 'history') showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
     {plan && screen === 'plan' && busLocked && <button disabled={busy || suspended || !!deleting || !!pending} onClick={() => void abandonMissingPlan()}>Oppgi uavklart forsøk og lukk planen</button>}
     <div hidden={screen !== 'plan'}>{deleting && <div className="controls"><button disabled={busy || suspended} onClick={() => void remove()}>Prøv samme sletting igjen</button><button disabled={busy || suspended} onClick={() => void remove(true)}>Kontroller slettingen</button></div>}</div>
-    <div hidden={screen !== 'upload' && (screen !== 'plan' || !!plan) || notices.screen !== 'day'}>
+    <div hidden={(screen !== 'upload' && screen !== 'history' && (screen !== 'plan' || !!plan)) || notices.screen !== 'day'}>
       {screen === 'plan' && !plan && <>
         <header className="workday-heading"><h2>Dagen din</h2><PrivateWeather request={request} open={workspaceVisible && !suspended}/></header>
         <p>Velg en bekreftet plan for å åpne skiftet.</p>
         <button id="notice-entry-day" ref={notices.entry} disabled={suspended} onClick={notices.open}>Manuelt vedlikeholdte avvik</button>
         <PrivateDayTools request={request} expiresAt={sessionExpiresAt} available={!suspended && workspaceVisible}/>
-      </>}<h3>Mine bekreftede planer</h3><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list()}>Oppdater planlisten</button>
-    {items.length === 0 && <p>{listLoaded ? 'Ingen bekreftede planer.' : 'Vent på planlisten eller velg Oppdater planlisten.'}</p>}<ul>{items.map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
+      </>}{screen === 'upload' && <button type="button" disabled={suspended} onClick={notices.open}>Manuelt vedlikeholdte avvik</button>}<h3>{screen === 'history' ? 'Historikk' : 'Mine bekreftede planer'}</h3><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list()}>Oppdater planlisten</button>
+    {listLoaded && !items.some(item => historical(item) === (screen === 'history')) && <p>{screen === 'history' ? 'Ingen avsluttede skift på denne siden av listen.' : 'Ingen aktive eller planlagte skift på denne siden av listen.'}</p>}<ul>{items.filter(item => historical(item) === (screen === 'history')).map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
     {cursor && <button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list(true)}>Last flere planer</button>}
     </div>
-  </section>;
+    </section>
+  </>;
 }

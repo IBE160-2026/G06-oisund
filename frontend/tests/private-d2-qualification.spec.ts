@@ -48,7 +48,7 @@ test('D2 A7 independent synthetic source shapes survive cross-day reading and pa
     expect(row).toMatchObject({ ...item, valid_from: null, source_updated_at: null, checked_at: null, workday_id: null, revision: 1, valid_until: '2031-01-04T23:59:59+01:00' });
   }
   const receipts = await Promise.all(commands.map(async command => (await context.request.get(API + '/workday-notice-operations/' + command.operation_id)).json()));
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne plan 2031-01-03 · versjon 1', exact: true }).click();
   await page.getByRole('button', { name: 'Les avvik for linjer og datoer', exact: true }).click();

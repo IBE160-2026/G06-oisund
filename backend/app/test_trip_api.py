@@ -32,6 +32,7 @@ class Start(StrictModel):
     journey_id: JourneyId
     source_sha256: SourceDigest
     position: int = Field(ge=1, le=250, strict=True)
+    automatic: bool = Field(default=False, strict=True)
 
 
 class Progress(StrictModel):
@@ -52,7 +53,7 @@ class Finish(StrictModel):
 
 def calls_for(conn, identifier, reference):
     data = quay_catalogue.load_for_reference(conn, reference)
-    return position_coordinates.view(reference, identifier, data)['calls']
+    return position_coordinates.view(reference, identifier, data, conn=conn)['calls']
 
 
 def reference_for(conn, identifier, code, day, journey_id, digest):
@@ -72,7 +73,7 @@ def reference_for(conn, identifier, code, day, journey_id, digest):
 def lines(request: Request):
     with database() as conn:
         draft_storage.authorized(conn, request)
-        rows = conn.execute(FIELD_DAYS + 'SELECT DISTINCT line_code FROM field_days').fetchall()
+        rows = conn.execute(FIELD_DAYS + "SELECT DISTINCT line_code FROM field_days WHERE journeys <> '{}'::jsonb").fetchall()
         found = {row['line_code'] for row in rows}
         return {'lines': [line for line in route_catalogue.CODES if line in found]}
 
@@ -112,9 +113,9 @@ def variants(line_code: LineCode, request: Request):
         return {'variants': ranked_variants(conn, line_code)}
 
 
-def current(conn, owner):
-    return conn.execute('SELECT * FROM private_test_trips WHERE owner=%s AND expires_at>clock_timestamp()',
-                        (owner,)).fetchone()
+def current(conn, owner, *, lock=False):
+    query = 'SELECT * FROM private_test_trips WHERE owner=%s AND expires_at>clock_timestamp()'
+    return conn.execute(query + (' FOR UPDATE' if lock else ''), (owner,)).fetchone()
 
 
 def presentation(conn, row):
@@ -123,7 +124,7 @@ def presentation(conn, row):
     reference = row['reference']
     return {'trip': {key: row[key] for key in ('id', 'line_code', 'position', 'progress_at', 'expires_at')} |
             {key: reference[key] for key in ('direction', 'headsign')}
-            | {'calls': calls_for(conn, row['id'], reference)}}
+            | {'calls': calls_for(conn, row['id'], reference), 'position_confirmed': not reference.get('awaiting_position', False)}}
 
 
 @router.get('/test-trip')
@@ -137,20 +138,24 @@ def read(request: Request):
 def start(body: Start, request: Request):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
+        conn.execute('SELECT id FROM accounts WHERE id=%s FOR UPDATE', (owner,))
         existing = current(conn, owner)
         if existing:
             if existing['id'] != body.id:
                 raise HTTPException(409, 'En testtur er allerede aktiv. Åpne den fra Dagen din.')
             return presentation(conn, existing)
         reference = reference_for(conn, body.id, body.line_code, body.service_date, body.journey_id, body.source_sha256)
-        if not 1 <= body.position <= reference['end_position']:
+        position = 1 if body.automatic else body.position
+        if not 1 <= position <= reference['end_position']:
             raise HTTPException(422, 'Velg et startstopp i traseen.')
+        if body.automatic:
+            reference['awaiting_position'] = True
         now = now_for(conn)
         row = conn.execute("""
             INSERT INTO private_test_trips VALUES (%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(owner) DO UPDATE SET id=EXCLUDED.id, line_code=EXCLUDED.line_code, reference=EXCLUDED.reference,
                 position=EXCLUDED.position, progress_at=EXCLUDED.progress_at, expires_at=EXCLUDED.expires_at RETURNING *
-            """, (owner, body.id, body.line_code, Jsonb(reference), body.position, now, now+timedelta(days=7))).fetchone()
+            """, (owner, body.id, body.line_code, Jsonb(reference), position, now, now+timedelta(days=7))).fetchone()
         return presentation(conn, row)
 
 
@@ -158,13 +163,13 @@ def start(body: Start, request: Request):
 def progress(body: Progress, request: Request):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
-        row = current(conn, owner)
+        row = current(conn, owner, lock=True)
         if not row or row['id'] != body.id:
             draft_storage.deny()
         require_progress(row, body.expected_progress_at)
         if body.position > row['reference']['end_position']:
             raise HTTPException(422, 'Holdeplassen finnes ikke i testturen.')
-        if body.position > row['position']:
+        if body.position > row['position'] or row['reference'].get('awaiting_position'):
             row = save_progress(conn, owner, body.position)
         return {key: row[key] for key in ('id', 'position', 'progress_at')}
 
@@ -175,7 +180,8 @@ def require_progress(row, expected: datetime | None):
 
 
 def save_progress(conn, owner, position):
-    return conn.execute('UPDATE private_test_trips SET position=%s, progress_at=clock_timestamp() '
+    return conn.execute("UPDATE private_test_trips SET position=%s, progress_at=clock_timestamp(), "
+                        "reference=reference-'awaiting_position' "
                         'WHERE owner=%s RETURNING *', (position, owner)).fetchone()
 
 
@@ -183,7 +189,7 @@ def save_progress(conn, owner, position):
 def reanchor(body: Reanchor, request: Request):
     with database() as conn:
         owner = draft_storage.authorized(conn, request)
-        row = current(conn, owner)
+        row = current(conn, owner, lock=True)
         if not row or row['id'] != body.id:
             draft_storage.deny()
         require_progress(row, body.expected_progress_at)

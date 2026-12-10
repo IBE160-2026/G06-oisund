@@ -1,12 +1,11 @@
 """Verify and publish public, dated Tromsø road areas from offline NVDB receipts."""
 
 import argparse
-from collections import defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
-from math import isfinite
+from math import cos, hypot, isfinite, radians
 from pathlib import Path
 import sys
 from urllib.parse import parse_qs, urlsplit
@@ -14,19 +13,24 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zoneinfo import ZoneInfo
 
 from .road_area_evidence import (
-    BASE, NETWORK, MAX_PAGE_BYTES, MAX_PAGES, PAGE_SIZE, TYPES,
+    BASE, NETWORK, MAX_PAGE_BYTES, MAX_PAGES, PAGE_SIZE, PILOT_BOX, TYPES,
     by_sequence, edges, reject_json_constant, unique_json_members,
 )
 from .road_situation_source import bounds as geometry_bounds, road_number
 
-BOX = [18.70, 69.59, 19.14, 69.77]
-AREAS = {'kvaloya': (18.70, 18.93), 'tromsoya': (18.86, 19.05), 'fastlandet': (18.92, 19.14)}
+BOX = list(PILOT_BOX)
+AREAS = {'kvaloya': (BOX[0], 18.93), 'tromsoya': (18.86, 19.05), 'fastlandet': (18.92, BOX[2])}
 OSLO = ZoneInfo('Europe/Oslo')
 MAX_ARCHIVE = 20_000_000
 MAX_UNCOMPRESSED = 160_000_000
 MAX_REVIEW = 5_000_000
+MAX_AREA_EDGES = 25_000
+MAX_AREA_VERTICES = 350_000
 ROAD_AREA_KEEP_VERSIONS = 2
 ROAD_AREA_PRUNE_BATCH = 128
+FIXED_LIMIT_MAX_AGE = timedelta(hours=26)
+PREVIOUS_PACKAGE_FORMAT = 'directed-elevation-splits-v1'
+PACKAGE_FORMAT = 'directed-elevation-splits-node-transitions-v2'
 
 
 def read_bounded(path, limit):
@@ -100,7 +104,7 @@ def read_series(archive, pages, kind, day):
     raise ValueError(f'Incomplete NVDB series for {kind}')
 
 
-def read_source(raw, now):
+def read_source(raw, now, *, legacy_ids=()):
     with ZipFile(BytesIO(raw)) as archive:
         inventory = archive.infolist()
         names = {entry.filename for entry in inventory}
@@ -127,7 +131,7 @@ def read_source(raw, now):
         if sum(len([p for p in pages if p['file'].startswith(kind + '-')]) for kind in series) != len(pages):
             raise ValueError('Unexpected source receipt member')
         graph, _ = edges(series['network'], by_sequence(series['105'], 105), by_sequence(series['721'], 721),
-                         BOX, day, direction_index=by_sequence(series['977'], 977))
+                         BOX, day, direction_index=by_sequence(series['977'], 977), legacy_ids=legacy_ids)
     return day, observations[0], observations[-1], graph, pages
 
 
@@ -183,24 +187,101 @@ def approved_limits(review, digest, day, last_observation, next_day, now, graph)
     return checked, until, values, changes
 
 
-def registered_interiors(graph):
-    directed = {edge['id']: edge for edge in graph}
-    incoming = defaultdict(list)
-    for edge in graph:
-        for successor in edge['successors']:
-            incoming[successor].append(edge['id'])
+def registered_limits(graph):
     result = {}
-    for identifier, edge in directed.items():
-        value = edge['kmh']
-        predecessors, successors = incoming[identifier], edge['successors']
-        road = road_number(edge['road_reference'])
-        if (edge['speed_basis'] == 'registered-static' and value is not None and not edge['unresolved_at_start']
-                and len(predecessors) == len(successors) == 1 and road is not None
-                and all(other in directed and directed[other]['speed_basis'] == 'registered-static'
-                        and directed[other]['kmh'] == value and road_number(directed[other]['road_reference']) == road
-                        for other in (*predecessors, *successors))):
-            result[identifier] = value
+    for edge in graph:
+        if not edge['direction_verified']:
+            continue
+        if edge['speed_basis'] == 'registered-static' and edge['kmh'] is not None:
+            result[edge['id']] = edge['kmh']
+        elif edge['speed_basis'] == 'incomplete-limit' and not edge.get('speed_evidence'):
+            # A separately modelled carriageway may have no local speed
+            # object. Its exact NVDB superlocation can supply a common limit.
+            parent = edge.get('parent_evidence') or {}
+            if parent.get('speed_basis') == 'registered-static' and parent.get('kmh') is not None:
+                result[edge['id']] = parent['kmh']
     return result
+
+
+def registered_transitions(graph, registered, reviewed):
+    indexed = {edge['id']: edge for edge in graph}
+    arrivals = {}
+    for edge in graph:
+        arrivals.setdefault(edge['to'], []).append(edge)
+
+    def vector(start, end):
+        return ((end[0] - start[0]) * 111_195 * cos(radians(start[1])),
+                (end[1] - start[1]) * 111_195)
+
+    def joined(origin, target):
+        end, start = origin['shape'][-1], target['shape'][0]
+        if origin['to'] != target['from'] or hypot(*vector(end, start)) > 1:
+            return False
+        return (('elevations' not in origin or 'elevations' not in target)
+                or abs(origin['elevations'][-1] - target['elevations'][0]) <= 5)
+
+    def direct_continuation(origin, target):
+        end, start = origin['shape'][-1], target['shape'][0]
+        previous = next((point for point in reversed(origin['shape'][:-1]) if point != end), end)
+        following = next((point for point in target['shape'][1:] if point != start), start)
+        dx, dy = vector(previous, end)
+        ex, ey = vector(start, following)
+        return dx * ex + dy * ey > .5 * hypot(dx, dy) * hypot(ex, ey)
+
+    def same_position(origin, target):
+        return (origin['sequence'] == target['sequence'] and origin['orientation'] == target['orientation']
+                and (origin['end'] == target['start'] if origin['orientation'] == 'MED'
+                     else origin['start'] == target['end']))
+
+    def common_road(origin, target, successors):
+        # At a sequence break, require a single straight through road on both
+        # sides of the node. A shared route number alone can also label ramps.
+        number = road_number(origin['road_reference'])
+        if (not number or road_number(target['road_reference']) != number
+                or origin['parent_evidence'] or target['parent_evidence']
+                or origin['level'] != target['level'] or origin['road_type'] != target['road_type']
+                or not direct_continuation(origin, target)
+                or any(item not in indexed for item in origin['successors'])
+                or target['unresolved_at_start']):
+            return False
+        exits = [edge for edge in successors if edge['to'] != origin['from']
+                 and road_number(edge['road_reference']) == number]
+        approaches = [edge for edge in arrivals[origin['to']] if edge['from'] != target['to']
+                      and road_number(edge['road_reference']) == number]
+        return exits == [target] and approaches == [origin]
+
+    result = {}
+    for origin in graph:
+        origin_id = origin['id']
+        if origin_id not in registered or origin_id in reviewed:
+            continue
+        successors = [indexed[item] for item in origin['successors'] if item in indexed]
+        for target in successors:
+            target_id = target['id']
+            if (target_id not in registered or target_id in reviewed
+                    or registered[origin_id] == registered[target_id] or not joined(origin, target)):
+                continue
+            if origin.get('splitEnd') and target.get('splitStart') and origin['reference'] == target['reference']:
+                result.setdefault(origin_id, set()).add(target_id)
+                continue
+            # Both static objects must cover their local edge all the way to
+            # the shared node. An inherited speed alone cannot place a change.
+            if origin['speed_basis'] != 'registered-static' or target['speed_basis'] != 'registered-static':
+                continue
+            if same_position(origin, target) or common_road(origin, target, successors):
+                result.setdefault(origin_id, set()).add(target_id)
+    return result
+
+
+def crosses_source_boundary(edge, next_day):
+    records = [edge['validity'], *edge['speed_evidence'], *edge['direction_evidence']]
+    parent = edge['parent_evidence']
+    if parent:
+        records.extend(parent['speed_evidence'])
+    tomorrow = next_day.date().isoformat()
+    return any(tomorrow in (record.get('sluttdato'), record.get('startdato'),
+                            record.get('valid_until'), record.get('valid_from'),
+                            *record.get('effective_dates', ())) for record in records)
 
 
 def prepare(archive_path, review_path=None, *, now=None):
@@ -230,16 +311,24 @@ def prepare_bytes(raw, review_bytes, *, now=None):
     if review_bytes and not isinstance(review, dict):
         raise ValueError('A road review must be a JSON object')
     digest = sha256(raw).hexdigest()
-    day, observed, last_observation, graph, pages = read_source(raw, now)
+    limits = (review or {}).get('limits')
+    legacy_ids = set(limits) if isinstance(limits, dict) else set()
+    day, observed, last_observation, graph, pages = read_source(raw, now, legacy_ids=legacy_ids)
     start_day = datetime.combine(day, time(), OSLO).astimezone(UTC)
     next_day = datetime.combine(day + timedelta(days=1), time(), OSLO).astimezone(UTC)
     checked, until, values, changes = approved_limits(review, digest, day, last_observation, next_day, now, graph)
     if until <= start_day:
         raise ValueError('Road review must cover part of the effective Oslo date')
-    revision = sha256(digest.encode() + review_bytes).hexdigest()
+    revision = sha256(PACKAGE_FORMAT.encode() + digest.encode() + review_bytes).hexdigest()
     source = {'sha256': digest, 'revision': revision, 'date': day.isoformat(), 'box': BOX,
-              'pages': pages, 'review': review}
-    registered = registered_interiors(graph)
+              'pages': pages, 'review': review, 'package_format': PACKAGE_FORMAT}
+    registered = registered_limits(graph)
+    generated = registered_transitions(graph, registered, values)
+    midnight_oslo = next_day.astimezone(OSLO)
+    if review is None:
+        until = max(until, min(midnight_oslo + timedelta(hours=2), observed + FIXED_LIMIT_MAX_AGE))
+    if len(graph) > MAX_AREA_EDGES or sum(len(edge['shape']) for edge in graph) > MAX_AREA_VERTICES:
+        raise ValueError('Combined Tromsø pilot graph exceeds the client resource limit')
     result = {}
     for area, (west, east) in AREAS.items():
         usable = []
@@ -254,10 +343,19 @@ def prepare_bytes(raw, review_bytes, *, now=None):
             item = {'id': edge['id'], 'from': str(edge['from']), 'to': str(edge['to']),
                     'length': edge['length'], 'shape': shape, 'kmh': values.get(edge['id']),
                     'successors': edge['successors'], 'roadReference': edge['road_reference']}
+            if 'elevations' in edge:
+                item['elevations'] = edge['elevations']
+            for boundary in ('splitStart', 'splitEnd'):
+                if edge.get(boundary):
+                    item[boundary] = True
             if edge['id'] in registered:
                 item['registeredKmh'] = registered[edge['id']]
-            if edge['id'] in changes:
-                item['confirmedTransitions'] = changes[edge['id']]
+                if until > next_day and crosses_source_boundary(edge, midnight_oslo):
+                    item['registeredUntil'] = next_day.isoformat()
+                    boundaries.add(next_day.isoformat())
+            transitions = sorted(set(changes.get(edge['id'], ())) | generated.get(edge['id'], set()))
+            if transitions:
+                item['confirmedTransitions'] = transitions
             decision = review['limits'].get(edge['id']) if review else None
             if decision and decision['basis'] == 'temporary':
                 restriction = decision['restriction']
@@ -266,7 +364,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
                                                 'records': restriction.get('record_revisions', {})}
                 boundaries.update((starts, ends))
             usable.append(item)
-        if not usable or len(usable) > 20_000 or sum(len(edge['shape']) for edge in usable) > 350_000:
+        if not usable or len(usable) > MAX_AREA_EDGES or sum(len(edge['shape']) for edge in usable) > MAX_AREA_VERTICES:
             raise ValueError(f'NVDB graph falls outside the road area budget for {area}')
         result[area] = {
             'id': area, 'revision': revision, 'checkedAt': checked.isoformat(), 'retrievedAt': observed.isoformat(),
@@ -276,6 +374,7 @@ def prepare_bytes(raw, review_bytes, *, now=None):
             'situationBounds': geometry_bounds(point for edge in usable for point in edge['shape']),
             'temporaryBoundaries': sorted(boundaries),
             'registeredInteriors': any('registeredKmh' in edge for edge in usable),
+            'registeredFixed': True,
             'packages': [{'id': area, 'revision': revision, 'edges': usable}],
         }
     return day, observed, checked, source, result
@@ -290,30 +389,43 @@ def publish(day, observed, checked, source, areas):
             row = conn.execute(
                 '''INSERT INTO public_road_area_versions VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (effective_date, area_id, observed_at, checked_at) DO UPDATE
-                       SET source = EXCLUDED.source, manifest = EXCLUDED.manifest
+                       SET source = EXCLUDED.source, manifest = EXCLUDED.manifest, revision = EXCLUDED.revision
                        WHERE public_road_area_versions.revision = EXCLUDED.revision
+                          OR (EXCLUDED.source->>'package_format' = %s
+                              AND (public_road_area_versions.source->>'package_format' IS NULL
+                                   OR public_road_area_versions.source->>'package_format' = %s)
+                              AND public_road_area_versions.source->>'sha256' = EXCLUDED.source->>'sha256'
+                              AND public_road_area_versions.source->'review' IS NOT DISTINCT FROM EXCLUDED.source->'review')
                    RETURNING revision''',
-                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest)),
+                (day, area, observed, checked, source['sha256'], source['revision'], Jsonb(source), Jsonb(manifest),
+                 PACKAGE_FORMAT, PREVIOUS_PACKAGE_FORMAT),
             ).fetchone()
             if row is None:
                 raise ValueError(f'Conflicting public road archive or review for {day} / {area}')
 
 
 def current_day_ready(now):
+    from psycopg.types.json import Jsonb
     from .private_storage import database
 
     local = now.astimezone(OSLO)
     day = local.date()
     midnight = datetime.combine(day, time(), OSLO)
     with database() as conn:
-        row = conn.execute("""SELECT count(DISTINCT area_id) AS areas FROM public_road_area_versions
+        row = conn.execute("""SELECT bool_and(COALESCE(manifest ? 'registeredFixed'
+                                                    AND source->'box' = %s
+                                                    AND source->>'package_format' = %s, false)) AS ready
+                               FROM public_road_area_versions
                                WHERE effective_date=%s AND observed_at >= %s AND observed_at <= %s
-                                 AND manifest ? 'registeredInteriors'""", (day, midnight, now)).fetchone()
-    return row['areas'] == len(AREAS)
+                                 AND area_id=ANY(%s)
+                               GROUP BY revision, observed_at, checked_at HAVING count(*)=%s
+                               ORDER BY observed_at DESC, checked_at DESC LIMIT 1""",
+                           (Jsonb(BOX), PACKAGE_FORMAT, day, midnight, now, list(AREAS), len(AREAS))).fetchone()
+    return row is not None and row['ready']
 
 
 def prune_versions(conn, now, *, batch=ROAD_AREA_PRUNE_BATCH):
-    """Keep the active and previous publication per current or future area/day."""
+    """Keep current and future publications plus yesterday's bounded fallback."""
     day = now.astimezone(OSLO).date()
     return conn.execute(
         '''WITH stale AS (
@@ -332,7 +444,7 @@ def prune_versions(conn, now, *, batch=ROAD_AREA_PRUNE_BATCH):
            DELETE FROM public_road_area_versions AS entry USING stale
            WHERE (entry.effective_date, entry.area_id, entry.observed_at, entry.checked_at) =
                  (stale.effective_date, stale.area_id, stale.observed_at, stale.checked_at)''',
-        (day, ROAD_AREA_KEEP_VERSIONS - 1, batch),
+        (day - timedelta(days=1), ROAD_AREA_KEEP_VERSIONS - 1, batch),
     ).rowcount
 
 
@@ -360,7 +472,8 @@ def main():
     day, _, _, source, areas = prepared
     print(json.dumps({'date': day.isoformat(), 'revision': source['revision'], 'published': args.publish,
                       'areas': {area: {'edges': len(manifest['packages'][0]['edges']),
-                                       'confirmed': sum(edge['kmh'] is not None for edge in manifest['packages'][0]['edges'])}
+                                       'confirmed': sum(edge['kmh'] is not None for edge in manifest['packages'][0]['edges']),
+                                       'registered_candidates': sum('registeredKmh' in edge for edge in manifest['packages'][0]['edges'])}
                                 for area, manifest in areas.items()}}, indent=2))
 
 

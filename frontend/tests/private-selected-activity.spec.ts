@@ -60,7 +60,7 @@ test('different pending confirmation survives retained old plan expiry and resol
   await page.getByRole('button', { name: 'Lukk planen', exact: true }).click();
   await page.getByRole('button', { name: `Åpne plan ${plan.draft.service_date} · versjon 1`, exact: true }).click(); await expect(page.getByText('Ikke startet', { exact: true })).toBeVisible();
   const source = await post(context, '/drafts', { operation_id: (await post(context, '/draft-operations', {})).operation_id, expected_revision: 0, draft: { service_date: '2031-01-02', activities: [{ id: randomUUID(), type: 'manual', start: '2031-01-02T12:00+01:00', end: '2031-01-02T13:00+01:00' }] } });
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click(); await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne 2031-01-02 · versjon 1', exact: true }).click(); await page.getByRole('button', { name: 'Gjennomgå lagret utkast', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true })).toBeEnabled();
   let operation = '', accepted: any;
@@ -83,10 +83,10 @@ test('delayed same-plan denial clears orphaned activity mode and exposes prepara
   let release!: () => void, entered!: () => void; const held = new Promise<void>(r => release = r), received = new Promise<void>(r => entered = r);
   await page.route('**:8001/workdays/' + plan.id, async route => { entered(); await held; await route.fulfill({ status: 404, json: { detail: 'synthetic denial' } }); });
   try {
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await received;
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await received;
     await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click(); await activityScreen(page); release();
     await expect(selected(page)).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true })).toBeEnabled();
+    await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' })).toBeEnabled();
     await expect(page.getByRole('status', { name: 'Bekreftelsesstatus', exact: true })).toContainText('Tilgangen ble avvist');
   } finally { release(); }
 });
@@ -96,15 +96,15 @@ test('delayed upload failure leaves edited draft and focus intact', async ({ pag
   const held = new Promise<void>(r => release = r), received = new Promise<void>(r => entered = r);
   await page.route('**:8001/imports/pdf', async route => { entered(); await held; await route.fulfill({ status: 503, json: { detail: 'synthetic unavailable' } }); });
   try {
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click(); await page.getByLabel('Velg tekst-PDF', { exact: true }).setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-synthetic') }); await received;
-    await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click(); const input = page.getByLabel('Vognløp', { exact: true }); await input.fill('Behold etter feil'); release();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await page.getByLabel('Velg tekst-PDF', { exact: true }).setInputFiles({ name: 'synthetic.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-synthetic') }); await received;
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor'); const input = page.getByLabel('Vognløp', { exact: true }); await input.fill('Behold etter feil'); release();
     const importRegion = page.getByRole('region', { name: 'Importer tekst-PDF', exact: true, includeHidden: true });
     await expect(importRegion).toContainText('Tjenesten er midlertidig utilgjengelig');
     await expect(importRegion).not.toContainText('PDF-en kunne ikke tolkes');
     await expect(importRegion.getByRole('button', { name: 'Rett eller legg til opplysninger', exact: true, includeHidden: true })).toHaveCount(0);
     await expect(importRegion.getByRole('button', { name: 'Alt stemmer – lagre og fortsett', exact: true, includeHidden: true })).toHaveCount(0);
     await expect(input).toBeFocused(); await expect(input).toHaveValue('Behold etter feil');
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click(); await expect(page.getByText('Tjenesten er midlertidig utilgjengelig', { exact: false })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await expect(page.getByText('Tjenesten er midlertidig utilgjengelig', { exact: false })).toBeVisible();
     await expect(importRegion).not.toContainText('PDF-en kunne ikke tolkes');
   } finally { release(); }
 });
@@ -137,7 +137,7 @@ test('exact acknowledged member dates, opposite directions, identical members an
   await dayScreen(page); await expect(page.getByRole('button', { name: 'Åpne aktivitet 5', exact: true })).toBeFocused();
   await activityScreen(page); await expect(activityStatus(page)).toBeFocused();
   await dayScreen(page);
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click(); await activityScreen(page);
   expect(writes).toBe(count);
   const after = await Promise.all(['', '/selection', '/lifecycle', '/physical-bus'].map(async path => { const response = await context.request.get(API + '/workdays/' + plan.id + path); expect(response.status()).toBe(200); return response.json(); }));
@@ -236,13 +236,13 @@ test('uploaded synthetic document passes separate interpretation editor confirma
 
 test('unsaved draft time input survives preparation and plan navigation; bus and start recovery stay reachable', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context);
-  await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
   await page.getByRole('button', { name: 'Legg til aktivitet', exact: true }).click();
   const clock = page.getByLabel('Starttid', { exact: true });
   await clock.fill('12:34');
   await page.getByLabel('Fra sted', { exact: true }).fill('Ulagret sted');
   await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click();
-  await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
   await expect(clock).toHaveValue('12:34'); await expect(page.getByLabel('Fra sted', { exact: true })).toHaveValue('Ulagret sted');
   await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click();
   const bus = page.getByRole('region', { name: 'Fysisk buss', exact: true }).getByLabel('Fysisk buss', { exact: true });
@@ -270,13 +270,13 @@ test('unsaved draft time input survives preparation and plan navigation; bus and
 test('expired draft keeps preparation and an explicit empty recovery reachable', async ({ page, context }) => {
   await page.clock.install(); const { draft, plan } = await openedPlan(page, context);
   python(`with database() as conn:\n conn.execute("UPDATE drafts SET created_at=statement_timestamp()-interval '7 days'+interval '2 minutes',expires_at=statement_timestamp()+interval '2 minutes' WHERE id=%s", (${JSON.stringify(draft.id)},))\n`);
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Rediger utkast', exact: true })).toBeVisible();
   await page.clock.fastForward(180000);
   await expect(page.getByRole('region', { name: 'Private utkast', exact: true }).getByRole('status')).toContainText('Utkastet er utløpt.');
-  await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Nytt utkast', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Lagre utkast', exact: true })).toBeEnabled();
   await expect(page.getByLabel('Starttid', { exact: true })).toHaveCount(0);
@@ -312,17 +312,17 @@ test('held upload completion retains edited draft and offers an explicit return 
   const held = new Promise<void>(resolve => release = resolve), received = new Promise<void>(resolve => entered = resolve);
   await page.route('**:8001/imports/pdf', async route => { const response = await route.fetch(); entered(); await held; await route.fulfill({ response }); });
   try {
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
     await page.getByLabel('Velg tekst-PDF', { exact: true }).setInputFiles({ name: 'held-synthetic.pdf', mimeType: 'application/pdf', buffer: pdf }); await received;
-    await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
     await page.getByLabel('Vognløp', { exact: true }).fill('Behold dette forslaget');
     release(); await expect(page.getByRole('button', { name: 'Fortsett importgjennomgang', exact: true, includeHidden: true })).toHaveCount(1);
     await expect(page.getByRole('heading', { name: 'Nytt manuelt utkast', exact: true })).toBeVisible();
     await expect(page.getByLabel('Vognløp', { exact: true })).toHaveValue('Behold dette forslaget');
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
     await page.getByRole('button', { name: 'Fortsett importgjennomgang', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Rett eller legg til opplysninger', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
     await expect(page.getByLabel('Vognløp', { exact: true })).toHaveValue('Behold dette forslaget');
   } finally { release(); }
 });
@@ -333,9 +333,9 @@ test('held parent plan read cannot pull the user away from an edited draft', asy
   const held = new Promise<void>(resolve => release = resolve), received = new Promise<void>(resolve => entered = resolve);
   await page.route('**:8001/workdays/' + plan.id, async route => { const response = await route.fetch(); entered(); await held; await route.fulfill({ response }); });
   try {
-    await page.getByRole('button', { name: 'Forberedelse og planlister', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
     await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await received;
-    await page.getByRole('button', { name: 'Kontroller og rediger utkast', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
     await page.getByLabel('Vognløp', { exact: true }).fill('Ikke flytt dette utkastet'); release();
     await expect(page.locator('.private-confirmation')).toHaveAttribute('aria-busy', 'false');
     await expect(page.getByRole('heading', { name: 'Nytt manuelt utkast', exact: true })).toBeVisible();

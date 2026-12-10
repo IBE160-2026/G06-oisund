@@ -3,24 +3,27 @@ import { createPortal } from 'react-dom';
 import type { Plan } from './PrivateConfirmation';
 import type { Content } from './PrivateDrafts';
 import type { Lifecycle } from './PrivateWorkdayProgress';
-import { DrivingPeriodRows, passengerPeriod, drivingClock, drivingTime, endPlace } from './drivingPeriods';
+import { DrivingPeriodRows, passengerPeriod, canCloseAfter, isDriving, drivingClock, drivingTime, endPlace } from './drivingPeriods';
 import { privateNow } from './privateClock';
 import { observeOperationalTime, useOperationalNow } from './operationalNotices';
 import { ActiveRoadLimits } from './PrivateRoadLimits';
 import { DrivingDeviceStatus, DrivingFullscreenButton, DrivingSpeed, PositionAssistance } from './PositionAssistance';
 import { usePilotRoad } from './PrivateRoadArea';
+import { PrivateDrivingAnchor } from './PrivateDrivingAnchor';
 import { referenceDestination, useFrozenRouteReferences } from './PrivateRouteReference';
 import type { PositionAnchorContinuity, SavedStopAnchor } from './positionAnchorClient';
-import { PrivateDrivingAnchor } from './PrivateDrivingAnchor';
-import { useDrivingStops, type DrivingStopState } from './drivingStops';
+import { readDrivingTrip, selectDrivingTrip, type DrivingTripSelection } from './drivingResume';
+import { drivingRoadRoute, useDrivingStops, type DrivingStopState } from './drivingStops';
 import type { StopCall } from './stopProgression';
+import { activityChoiceLabel } from './activityChoiceLabel';
+import { dayTypeLabels } from './dayOverview';
 import './driving.css';
 
 type Activity = Content['activities'][number];
 type Request = (path: string) => Promise<any>;
 type Mutation = (path: string, body: object) => Promise<any>;
 type Props = { visible: boolean; plan: Plan; lifecycle: Lifecycle; request: Request; mutation: Mutation; expired: () => void;
-  back: () => void; fullscreen: () => void; restoreFullscreen: boolean; unavailable: () => void;
+  back: () => void; fullscreen: () => void; restoreFullscreen: boolean; closed: () => void; unavailable: () => void;
   anchorContinuity: PositionAnchorContinuity; correction?: SavedStopAnchor; };
 type Notice = {id: string; title: string; scope: 'stops' | 'section' | 'area' | 'line' | 'network' | 'uncertain';
   positions: number[]; cancelled: number[]; valid_until: string; urgent: boolean; from?: string; to?: string; area?: string};
@@ -29,7 +32,7 @@ const emptyStops: DrivingStopState = {calls: [], position: null, phase: 'unknown
 const timestamp = (value: string | null) => value ? Date.parse(value) : NaN;
 export function positionStatus(view: DrivingStopState) {
   return view.phase === 'here' ? 'På holdeplass' : view.phase === 'manual' ? 'Manuelt holdepunkt'
-    : view.phase === 'moving' ? 'Mellom stopp' : 'Posisjonen er uavklart';
+    : (view.phase === 'moving' || view.phase === 'located-between') ? 'Mellom stopp' : 'Posisjonen er uavklart';
 }
 
 export function activityAt(activities: Activity[], now: number) {
@@ -103,6 +106,7 @@ function stopRows({calls, position, phase}: DrivingStopState) {
   const index = calls.findIndex(call => call.position === position);
   if (index < 0) return [{role:'Deretter', call:calls[1]}, {role:'Første stopp', call:calls[0], focus:true}];
   if (!calls[index + 1]) return [{role:'Siste stopp', call:calls[index], focus:true}];
+  if (phase === 'located-between') return [{role:'Deretter', call:calls[index+2]}, {role:'Neste stopp', call:calls[index+1], focus:true}];
   if (phase === 'moving') return [{role:'Deretter', call:calls[index+2]}, {role:'Neste stopp', call:calls[index+1], focus:true},
     {role:'Passert', call:calls[index]}];
   return [{role:'Deretter', call:calls[index+2]}, {role:'Neste stopp', call:calls[index+1]},
@@ -137,45 +141,31 @@ function StopRow({role, call, focus, notices}: {role: string; call: StopCall | u
   </li>;
 }
 
-function DrivingTrip({plan, activity, request, mutation, anchorContinuity, notices, changed, recovered}: Props & {
- activity: Activity; notices: Notice[]; changed: (value: DrivingStopState) => void; recovered: (anchor: SavedStopAnchor) => void;
+function DrivingTrip({plan, activity, request, mutation, anchorContinuity, notices, changed}: Props & {
+ activity: Activity; notices: Notice[]; changed: (value: DrivingStopState) => void;
 }) {
   const view = useDrivingStops({workdayId: plan.id, activityId: activity.id, expiresAt: plan.expires_at, request, mutation}, anchorContinuity);
-  const [choosing, setChoosing] = useState(false);
-  const [preferred, setPreferred] = useState<string>();
   useEffect(() => { changed(view); }, [view, changed]);
   if (!view.calls.length) return <div className={'driving-content' + (notices.length ? ' with-alerts' : '')}>
     <NoticeStrip items={notices.filter(item => !item.positions.length)}/>
     <div className="driving-task"><span className="driving-role">Neste stopp</span><strong>Holdeplassdata uavklart</strong><p>{activity.from_place ?? 'Ukjent avreisested'} → {activity.to_place ?? 'Ukjent ankomststed'}</p></div>
   </div>;
-  return <div className="driving-trip-recovery">
-    <Stops state={view} notices={notices}/>
-    {view.recovery && !choosing && <button type="button" onClick={() => {
-      setPreferred(view.recovery?.suggestion?.occurrence_id);
-      setChoosing(true);
-    }}>{view.recovery.suggestion ? 'Bekreft stopp · ' + view.recovery.suggestion.name : 'Velg holdeplass'}</button>}
-    {choosing && <PrivateDrivingAnchor authority={{workdayId: plan.id, activityId: activity.id, expiresAt: plan.expires_at, request, mutation}}
-      continuity={anchorContinuity} preferredStop={preferred} manualSelection saved={recovered}/>}
-  </div>;
+  return <Stops state={view} notices={notices}/>;
 }
 
 export function PrivateDriving(props: Props) {
   const {plan,lifecycle,request,expired,back,visible} = props;
   const [now, setNow] = useState(privateNow);
-  type TripSelection = { activity_id: string; selection_revision: number; active: boolean };
-  const [selection, setSelection] = useState<TripSelection | null>();
+  const [selection, setSelection] = useState<DrivingTripSelection | null>();
   const [selectionError, setSelectionError] = useState(false);
   const [finishPending, setFinishPending] = useState(false);
   const [finishError, setFinishError] = useState(false);
   const selectionPath = '/workdays/' + plan.id + '/driving-trip';
   const access = useRef(request);
   access.current = request;
-  const readSelection = (value: any): TripSelection | null => {
-    if (value?.workday_id !== plan.id) throw Error();
-    const trip = value.trip;
-    if (trip === null) return null;
-    if (typeof trip?.active !== 'boolean' || !Number.isSafeInteger(trip.selection_revision)
-        || trip.selection_revision < 1 || !plan.draft.activities.some(activity => activity.id === trip.activity_id)) throw Error();
+  const readSelection = (value: any): DrivingTripSelection | null => {
+    const trip = readDrivingTrip(value, plan.id);
+    if (trip && !plan.draft.activities.some(activity => activity.id === trip.activity_id)) throw Error();
     return trip;
   };
   const selectionReader = useRef(readSelection);
@@ -186,30 +176,58 @@ export function PrivateDriving(props: Props) {
     let mounted = true;
     const version = authoritative.current;
     setSelectionError(false);
-    void access.current(selectionPath).then(value => {
-      if (mounted && version === authoritative.current) setSelection(selectionReader.current(value));
+    void access.current(selectionPath).then(async value => {
+      if (!mounted || version !== authoritative.current) return;
+      const saved = selectionReader.current(value);
+      const clock = privateNow();
+      const first = plan.draft.activities.find(item => isDriving(plan, item));
+      let result = saved;
+      if (saved === null && first && timestamp(first.start) <= clock && clock < timestamp(first.end)) {
+        try { result = await selectDrivingTrip(plan.id, first.id, 0, props.mutation); }
+        catch (error: any) {
+          if (error?.status !== 422) throw error;
+        }
+      }
+      if (mounted && version === authoritative.current) setSelection(result);
     }).catch(() => { if (mounted && version === authoritative.current) setSelectionError(true); });
     return () => { mounted = false; };
   }, [selectionPath, retrySelection, props.correction]);
-  const activate = (anchor: SavedStopAnchor) => {
-    authoritative.current++;
-    setSelection({activity_id: anchor.activity_id, selection_revision: anchor.revision, active: true});
-    setFinishError(false);
-  };
+  const [selecting, setSelecting] = useState(false);
+  const selectingRequest = useRef(false);
+  const [selectError, setSelectError] = useState(false);
+  async function activate(activityId: string) {
+    if (selectingRequest.current || finishingRequest.current) return;
+    selectingRequest.current = true;
+    setSelecting(true);
+    setSelectError(false);
+    try {
+      const trip = await selectDrivingTrip(plan.id, activityId, selection?.selection_revision ?? 0, props.mutation);
+      authoritative.current++;
+      setSelection(trip);
+      setFinishError(false);
+    } catch { setSelectError(true); }
+    finally { selectingRequest.current = false; setSelecting(false); }
+  }
   const finishingRequest = useRef(false);
-  async function finishTrip() {
-    if (!selection?.active || finishingRequest.current) return;
+  async function finishTrip(closeShift = false, nextActivityId?: string) {
+    if (!selection?.active || finishingRequest.current || selectingRequest.current) return;
+    if (closeShift && !window.confirm('Avslutt siste tur og lukk skiftet?' +
+      (remainingWork ? '\n' + remainingWork : ''))) return;
+    if (nextActivityId && !window.confirm('Fullfør denne kjøringen og åpne neste planlagte kjøring?')) return;
     finishingRequest.current = true;
     setFinishPending(true);
     setFinishError(false);
     try {
       const value = await props.mutation(selectionPath + '/finish', {
         activity_id: selection.activity_id, selection_revision: selection.selection_revision,
+        ...(closeShift ? {close_shift: true} : {}),
       });
       const result = readSelection(value);
-      if (result?.activity_id !== selection.activity_id || result.active) throw Error();
+      if (result?.activity_id !== selection.activity_id || result.active || closeShift && !value.shift_closed) throw Error();
       authoritative.current++;
       setSelection(result);
+      if (closeShift) props.closed();
+      if (nextActivityId) setSelection(await selectDrivingTrip(plan.id, nextActivityId, result.selection_revision, props.mutation));
     } catch (error: any) {
       setFinishError(true);
       if (error?.status === 409) setRetrySelection(value => value + 1);
@@ -227,8 +245,18 @@ export function PrivateDriving(props: Props) {
   }, []);
   const activity = selection?.active ? plan.draft.activities.find(item => item.id === selection.activity_id) : undefined;
   const activeId = activity?.id;
-  const passenger = Boolean(activity);
-  const period = passengerPeriod(plan, now, selection?.activity_id);
+  const passenger = !!activity && (plan.classifications[activity.id] ?? activity.type) === 'trip';
+  const closingAllowed = !!activity && canCloseAfter(plan, activity.id);
+  const remaining = closingAllowed ? plan.draft.activities.slice(plan.draft.activities.indexOf(activity) + 1) : [];
+  const durations = remaining.map(item => {
+    const minutes = Math.max(0, Math.round((timestamp(item.end) - timestamp(item.start)) / 60_000));
+    const hours = Math.floor(minutes / 60);
+    const time = [hours && hours + ' t', minutes % 60 && minutes % 60 + ' min'].filter(Boolean).join(' ');
+    const kind = plan.classifications[item.id] ?? item.type ?? '';
+    return time ? dayTypeLabels[kind] + ' (' + time + ')' : dayTypeLabels[kind];
+  });
+  const remainingWork = durations.length ? 'Gjenstående planlagt arbeid: ' + durations.join(', ') + '.' : '';
+  const period = passengerPeriod(plan, selection?.activity_id);
   const routes = useFrozenRouteReferences({workdayId: plan.id, serviceDate: plan.draft.service_date,
     expiresAt: plan.expires_at, available: true, request, expired});
   const reference = routes.references.find(ref => ref.activity_id === activeId);
@@ -238,6 +266,7 @@ export function PrivateDriving(props: Props) {
   const noticeActivity = activeId ?? period.rows[0]?.id ?? period.next?.id;
   const {entries, offline} = useDriverNotices(plan.id, noticeActivity, request);
   const view = (last?.activity === activeId ? last?.view : null) ?? emptyStops;
+  const route = useMemo(() => passenger ? drivingRoadRoute(view.calls) : undefined, [passenger, view.calls]);
   const changed = useMemo(() => (view: DrivingStopState) => { if (activeId) setLast({activity:activeId,view}); }, [activeId]);
   const region = passenger ? positionStatus(view) : null;
   const lastStop = view.calls.at(-1);
@@ -247,9 +276,13 @@ export function PrivateDriving(props: Props) {
     <strong>{drivingTime(next.start)} · {upcoming?.calls[upcoming.start_position - 1]?.name || next.from_place || 'Ukjent første stopp'}</strong>
     <p>Linje {next.line ?? 'ukjent'} · {upcoming && referenceDestination(upcoming) || next.to_place || 'Ukjent destinasjon'}</p>
     {period.nextDuty && <p>Vognløp {period.nextDuty}</p>}
-    <PrivateDrivingAnchor key={next.id}
-      authority={{workdayId: plan.id, activityId: next.id, expiresAt: plan.expires_at, request, mutation: props.mutation}}
-      continuity={props.anchorContinuity} firstOnly disabled={selectionError || finishPending} saved={activate}/>
+    {!activity && upcoming?.status === 'compatible' && <PrivateDrivingAnchor key={next.id} firstOnly authority={{workdayId: plan.id, activityId: next.id,
+      expiresAt: plan.expires_at, request, mutation: props.mutation}} continuity={props.anchorContinuity}
+      disabled={selectionError || finishPending || selecting}
+      saved={() => { authoritative.current++; setRetrySelection(value => value + 1); }}/> }
+    <button type="button" className="ready-button" disabled={selectionError || finishPending || selecting}
+      onClick={() => void (activity ? finishTrip(false, next.id) : activate(next.id))}>{activity ? 'Fullfør og åpne neste kjøring' : 'Åpne tur'}</button>
+    {selectError && <p role="status">Turen kunne ikke åpnes. Prøv igjen.</p>}
   </>;
   const verify = async () => {
     try {
@@ -268,24 +301,24 @@ export function PrivateDriving(props: Props) {
       <div className="driving-orientation">
         <div className="driving-route">
           {passenger && <span className="driving-line" aria-label={'Linje ' + (activity?.line ?? 'ukjent')}>{activity?.line ?? '—'}</span>}
-          <div><h1 ref={title} tabIndex={-1}>{passenger ? destinations || activity?.to_place || 'Destinasjon uavklart' : period.title}</h1>
+          <div><h1 ref={title} tabIndex={-1}>{passenger ? destinations || activity?.to_place || 'Destinasjon uavklart' : activity ? activityChoiceLabel(activity, plan.classifications[activity.id]) : period.title}</h1>
             {passenger && <p>{activity?.direction ?? 'Retning uavklart'}</p>}
             {passenger && (view.phase === 'here' || view.phase === 'manual') && view.position === reference?.start_position && now < timestamp(activity?.start ?? null)
               && <p className="driving-ready-status">Klar ved stoppet · planlagt avgang {drivingTime(activity?.start ?? null)}</p>}</div>
         </div>
         <div className="driving-trip-meta">{passenger ? <><span>Tur {activity?.trip ?? 'ukjent'}</span><span>Passasjertur</span></> : null}</div>
-        <div className="driver-speed-area"><ActiveRoadLimits {...road} driving/><DrivingSpeed/></div>
+        <div className="driver-speed-area"><ActiveRoadLimits {...road} driving route={route}/><DrivingSpeed/></div>
       </div>
       {selectionError && <p role="status">Turstatus kunne ikke hentes. <button type="button" onClick={() => setRetrySelection(value => value + 1)}>Hent turstatus på nytt</button></p>}
       {selection === undefined ? <p>Henter lagret turstatus …</p>
         : passenger && activity ? <div className={atTerminus ? 'driving-trip-body driving-terminus' : 'driving-trip-body'}>
           <DrivingTrip key={activity.id + ':' + selection?.selection_revision} {...props} activity={activity}
-            notices={entries} changed={changed} recovered={activate}/>
+            notices={entries} changed={changed}/>
           {atTerminus && next && <div className="driving-departure" aria-label="Turbytte">
             <span className="driving-role">Neste avgang</span>
             {departure}
           </div>}
-        </div> : <div className="driving-period">
+        </div> : activity ? <p>Bruk Avslutt tur når kjøreetappen er fullført.</p> : <div className="driving-period">
             <DrivingPeriodRows plan={plan} period={period} now={now}/>
             <div className="driving-departure">
               <span className="driving-role">{period.final ? 'Planlagt skiftslutt' : period.title === 'Før første tur' ? 'Første avgang' : 'Neste avgang'}</span>
@@ -298,7 +331,8 @@ export function PrivateDriving(props: Props) {
         {finishError && <span role="status">Avslutningen er uavklart. Hent turstatus eller prøv igjen.</span>}
         <div className="driving-footer-actions">
           <DrivingFullscreenButton enter={props.fullscreen} restore={props.restoreFullscreen}/>
-          {passenger && <button type="button" disabled={finishPending} onClick={() => void finishTrip()}>Avslutt tur</button>}
+          {activity && <button type="button" disabled={finishPending || selecting} onClick={() => void finishTrip()}>Avslutt tur</button>}
+          {closingAllowed && <button type="button" disabled={finishPending || selecting} onClick={() => void finishTrip(true)}>Avslutt siste tur og lukk skiftet</button>}
           <button type="button" onClick={back}>Til Dagen din</button>
         </div>
       </footer>
