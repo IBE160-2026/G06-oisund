@@ -363,7 +363,12 @@ test('an exact in-link split warns inside 300 m and withholds unqualified new or
   const changed = {...b, splitStart: true as const};
   const engine = new RoadLimits(fieldArea([original, changed, c]));
   assert.deepEqual(path(engine, [150, 165, 180]).next, {id: 'N1:A:B', kmh: 30, metres: 240});
-  for (const [index, east] of [230, 280, 330, 380, 410, 425, 430].entries()) engine.receive(fix(east, 3000 + index * 1000));
+  for (const [index, east] of [230, 280, 330, 380].entries()) engine.receive(fix(east, 3000 + index * 1000));
+  assert.deepEqual(engine.receive(fix(410, 7000)), {
+    current: {kmh: 50}, next: {id: 'N1:A:B', kmh: 30, metres: 10},
+  });
+  engine.receive(fix(425, 8000));
+  engine.receive(fix(430, 9000));
   assert.equal('kmh' in engine.read(9000, epoch + 9000).current, false);
   assert.deepEqual(path(engine, [440, 455, 470], 10000).current, {kmh: 30});
   assert.equal('kmh' in path(new RoadLimits(fieldArea([original, changed, c])), [431, 431, 431]).current, false);

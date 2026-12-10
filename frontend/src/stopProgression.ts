@@ -77,9 +77,12 @@ function nearStopPath(call: StopCall, fix: PositionFix) {
   if (!path || !call.coordinates) return true;
   const platformOffset = pathOffset(path, call.coordinates).distance;
   const projected = pathOffset(path, fix);
+  // Limit the extra lateral allowance so a less precise fix on a nearby
+  // parallel road cannot qualify an arrival solely through its error radius.
+  const lateralAllowance = Math.max(STOP_PATH_MARGIN_M, platformOffset) + Math.min(fix.accuracyM, STOP_PATH_MARGIN_M);
   return Number.isFinite(platformOffset)
     && projected.length - projected.offset + fix.accuracyM <= ENTER_RADIUS_M
-    && projected.distance <= Math.max(STOP_PATH_MARGIN_M, platformOffset) + fix.accuracyM;
+    && projected.distance <= lateralAllowance;
 }
 
 function routeMeasure(start: StopPoint, target: StopPoint, path: readonly PathPoint[] | undefined, fix: PositionFix,

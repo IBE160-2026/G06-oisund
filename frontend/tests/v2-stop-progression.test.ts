@@ -195,16 +195,18 @@ test('motion and a dwell on a parallel street cannot record a stop on the select
   const from = {...call('parallel', 1, 'B'), coordinates: point(...xy(0))};
   const to = {...call('parallel', 2, 'C'), coordinates: point(...xy(220)), path_from_previous: [xy(0), xy(220)]};
   const calls = [from, to];
-  const engine = new StopProgression(calls);
-  engine.restore({occurrenceId: from.occurrence_id, basis: 'gps', evidenceAt: base}, 0);
-  engine.bind(1);
-  const recovery = new StopRecovery();
-  for (const [index, east] of [115, 135, 155, 175, 195, 215, 220, 220, 220, 220, 220, 220, 220, 220].entries()) {
-    const raw = fix((index + 1) * 1_000, ...xy(east, 20), {accuracyM: 3});
-    assert.equal(publish(engine, raw), null);
-    assert.notEqual(recovery.locate(calls, from.position, raw)?.atStop, true);
+  for (const accuracyM of [3, 15]) {
+    const engine = new StopProgression(calls);
+    engine.restore({occurrenceId: from.occurrence_id, basis: 'gps', evidenceAt: base}, 0);
+    engine.bind(1);
+    const recovery = new StopRecovery();
+    for (const [index, east] of [115, 135, 155, 175, 195, 215, 220, 220, 220, 220, 220, 220, 220, 220].entries()) {
+      const raw = fix((index + 1) * 1_000, ...xy(east, 20), {accuracyM});
+      assert.equal(publish(engine, raw), null, `progression with ${accuracyM} m accuracy`);
+      assert.notEqual(recovery.locate(calls, from.position, raw)?.atStop, true, `recovery with ${accuracyM} m accuracy`);
+    }
+    assert.equal(engine.read().estimate?.occurrenceId, from.occurrence_id);
   }
-  assert.equal(engine.read().estimate?.occurrenceId, from.occurrence_id);
 });
 
 const localPoint = (east: number, north = 0) => [north / 111_195, east / 111_195] as const;

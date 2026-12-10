@@ -74,11 +74,16 @@ try {
   await page.getByRole('textbox', {name:'Fysisk buss', exact:true}).fill('1270');
   await page.getByRole('button', {name:'Lagre fysisk buss', exact:true}).click();
   await page.getByRole('button', {name:'Start skift', exact:true}).click();
-  const projected = page.waitForResponse(response => response.url().includes('/position-coordinates/'), {timeout:30_000});
   await page.getByRole('button', {name:'Bekreft skiftstart', exact:true}).click();
 
-  stage = 'første plattform';
   const drive = page.getByRole('main', {name:'Kjørevisning', exact:true});
+  stage = 'tomkjøring fra Garasje Gimle til Solligården';
+  await expect(drive).toContainText('Garasje Gimle');
+  await drive.getByRole('button', {name:'Åpne tur', exact:true}).click();
+  const projected = page.waitForResponse(response => response.url().includes('/position-coordinates/'), {timeout:30_000});
+  await drive.getByRole('button', {name:'Avslutt tur', exact:true}).click();
+
+  stage = 'første plattform';
   const ready = drive.getByRole('button', {name:'Klar på første stopp', exact:true});
   const projectionResponse = await projected;
   const projection = await projectionResponse.json();

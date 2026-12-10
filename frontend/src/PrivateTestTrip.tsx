@@ -301,7 +301,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
     </div></main>,
     document.body);
   return <section className="day-test-trip" aria-label={title}>
-    {driving && trip && accessReady && <TestDriving key={trip.id + trip.progress_at} trip={trip} request={request}
+    {driving && trip && accessReady && <TestDriving key={trip.id} trip={trip} request={request}
       mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
       synchronized={next => setTrip(current => current?.id === next.id ? next : current)}/>}
     {!accessReady && <p role="status">{restoreFailed ? 'Testturen kunne ikke kontrolleres.' : 'Gjenopptar kjøring …'}</p>}

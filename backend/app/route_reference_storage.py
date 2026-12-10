@@ -212,7 +212,8 @@ def selection_status(journey, selection, activity, day):
             or (activity.end and to_time and datetime.fromisoformat(activity.end) != to_time)
             or not first['boarding'] or not last['alighting']):
         return 'incompatible'
-    if (day['coverage'] == 'complete' and comparable(activity, route_catalogue.code_for(journey['line_id']))
+    if (day['source_state'] == 'available' and day['coverage'] == 'complete'
+            and comparable(activity, route_catalogue.code_for(journey['line_id']))
             and [selection.start_position, selection.end_position] in exact_ranges(journey, activity)):
         return 'compatible'
     return 'unverified'

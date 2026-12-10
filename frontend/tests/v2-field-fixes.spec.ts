@@ -136,6 +136,9 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await expect(sign.getByText('30 km/t om 290 m', {exact:true})).toBeVisible();
     await fix(130);
     const warning = sign.getByText('30 km/t om 270 m', {exact:true});
+    await page.evaluate(async () => {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    });
     for (const [width, height] of [[390, 844], [740, 360], [800, 1085], [1085, 800]]) {
       await page.setViewportSize({width, height});
       await expect(warning).toBeVisible();
@@ -308,9 +311,9 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
     Object.assign(window, {
       fieldWakeEvents: wakeEvents,
       hasFieldWatch: () => Boolean(callback),
-      emitFieldFix: (latitude: number) => callback?.({
+      emitFieldFix: (latitude: number, speed = 0) => callback?.({
         timestamp: Date.now(),
-        coords: {latitude, longitude: 18.95, accuracy: 3, speed: 0, heading: null,
+        coords: {latitude, longitude: 18.95, accuracy: 3, speed, heading: null,
           altitude: null, altitudeAccuracy: null, toJSON: () => ({})},
         toJSON: () => ({}),
       }),
@@ -375,9 +378,11 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
   const watch = () => page.evaluate(() => (window as any).hasFieldWatch());
   await expect.poll(watch).toBe(true);
-  for (let index = 0; index < 7; index++) {
+  // Qualify the directed road with an approach before dwelling at the platform.
+  for (const [index, metres] of [75, 55, 35, 15, 0, 0, 0, 0, 0].entries()) {
     if (index) await page.waitForTimeout(1250);
-    await page.evaluate(latitude => (window as any).emitFieldFix(latitude), calls[1].coordinates.latitude);
+    await page.evaluate(({latitude, speed}) => (window as any).emitFieldFix(latitude, speed),
+      {latitude: calls[1].coordinates.latitude + metres / 111_195, speed: metres ? 16 : 0});
   }
   await expect(driving.getByRole('listitem').filter({hasText: 'Her nå'})).toContainText(names[1]);
   await expect.poll(() => trip.position).toBe(2);
@@ -474,6 +479,89 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   expect(denied).toBe(denialsAtSignOut);
 });
 
+test('closing the final deadhead survives a lost response and appears in history', async ({page}) => {
+  const account = 'synthetic-field-' + randomBytes(8).toString('hex');
+  const password = randomBytes(24).toString('hex');
+  const setup = `
+import httpx, json
+from uuid import uuid4
+from app.auth import provision, require_synthetic_accounts
+from app.private_storage import database
+from test_private_access import URL, login
+from test_private_workdays import prepare, confirm, facts
+with database() as conn:
+    require_synthetic_accounts(conn)
+name, password = ${JSON.stringify(account)}, ${JSON.stringify(password)}
+owner = provision(name, password)
+value = facts()
+value['physical_bus'] = '4210'
+first = value['activities'][0]
+deadhead = {**first, 'id': str(uuid4()), 'type': 'deadhead',
+            'start': '2031-01-02T11:00+01:00', 'end': '2031-01-02T12:00+01:00'}
+instructor = {**first, 'id': str(uuid4()), 'type': 'Instruktør',
+              'start': '2031-01-02T12:00+01:00', 'end': '2031-01-02T18:00+01:00'}
+value['activities'].extend([deadhead, instructor])
+with httpx.Client(base_url=URL) as client:
+    assert login(client, ([name], [owner], password)).status_code == 200
+    draft, _, decisions = prepare(client, value)
+    saved = confirm(client, draft, decisions)
+    assert saved.status_code == 200
+    print(json.dumps([saved.json()['id'], first['id'], deadhead['id'], instructor['id']]))
+`;
+  const [workday, first, deadhead, instructor] = JSON.parse(execFileSync('docker', ['exec', '-i', '-e',
+    'PYTHONPATH=/app:/app/tests', project + '-private-api-1', 'python', '-'], {input: setup, encoding:'utf8'})) as string[];
+  await page.goto('/private');
+  await page.getByLabel('Brukernavn').fill(account);
+  await page.getByLabel('Passord', {exact:true}).fill(password);
+  await page.getByRole('button', {name:'Logg inn', exact:true}).click();
+  const workspace = page.getByRole('combobox', {name:'Side i arbeidsrommet'});
+  await workspace.selectOption('plan');
+  const openPlan = page.getByRole('button', {name:'Åpne plan 2031-01-02 · versjon 1'});
+  await openPlan.click();
+  await page.getByRole('button', {name:'Start skift', exact:true}).click();
+  await page.getByRole('button', {name:'Bekreft skiftstart', exact:true}).click();
+  const drive = page.getByRole('main', {name:'Kjørevisning'});
+  const openTrip = drive.getByRole('button', {name:'Åpne tur', exact:true});
+  await openTrip.click();
+  const close = drive.getByRole('button', {name:'Avslutt siste tur og lukk skiftet'});
+  await expect(close).toHaveCount(0);
+  await drive.getByRole('button', {name:'Avslutt tur', exact:true}).click();
+  await openTrip.click();
+  const path = privateApi + '/workdays/' + workday;
+  await expect(close).toBeVisible();
+  page.once('dialog', dialog => dialog.dismiss());
+  await close.click();
+  expect((await (await page.request.get(path + '/recap')).json()).lifecycle.state).toBe('active');
+  let dropped = false;
+  await page.route(path + '/driving-trip/finish', async route => {
+    if (dropped) return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    dropped = true;
+    await route.abort();
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await close.click();
+  await expect.poll(() => dropped).toBe(true);
+  await expect(drive.getByText(/Avslutningen er uavklart/)).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await close.click();
+  await expect(drive).toHaveCount(0);
+  const recap = await (await page.request.get(path + '/recap')).json();
+  expect(recap.lifecycle.state).toBe('ended');
+  expect(recap.outcomes.revision).toBe(2);
+  expect(recap.outcomes.outcomes).toEqual(expect.arrayContaining([
+    expect.objectContaining({activity_id:first, outcome:'completed'}),
+    expect.objectContaining({activity_id:deadhead, outcome:'completed'}),
+    expect.objectContaining({activity_id:instructor, outcome:'unregistered'}),
+  ]));
+  await workspace.selectOption('upload');
+  await expect(openPlan).toHaveCount(0);
+  await workspace.selectOption('history');
+  await expect(workspace).toHaveValue('history');
+  await expect(page.getByRole('button', {name:/2031-01-02/})).toBeVisible();
+});
+
 test('dated X43 detour highlights the approaching stop without saving a false arrival', async ({page}) => {
   const account = 'synthetic-field-' + randomBytes(8).toString('hex');
   const password = randomBytes(24).toString('hex');
@@ -520,7 +608,9 @@ test('dated X43 detour highlights the approaching stop without saving a false ar
   await emit([detour[0] + .005, detour[1]]);
   const stops = driving.getByRole('list', {name: 'Holdeplassprogresjon'});
   await expect(stops).not.toHaveAttribute('data-phase', 'located-between');
-  for (const metres of [0, 15, 30, 30]) {
+  // The first fix after the jump can be discarded. Supply a complete
+  // approach after it so the remaining trace still qualifies the return.
+  for (const metres of [0, 15, 30, 45, 45]) {
     await page.waitForTimeout(3100);
     await emit(point(.35 + metres / leg.length));
   }

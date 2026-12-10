@@ -348,3 +348,89 @@ test('the same workspace selector shows active plans and historical shifts separ
   await expect(navigation).toBeVisible();
   await expect(navigation).toHaveValue('history');
 });
+
+test('six planned activities remain independent of the selected trip across midnight and reopening', async ({page, baseURL}) => {
+  const workday_id = 'a0000000-0000-4000-8000-000000000040';
+  const expires_at = '2031-01-08T00:40:00+01:00';
+  const source_draft_id = 'a0000000-0000-4000-8000-000000000041';
+  const started_at = '2031-01-02T22:00:00+01:00';
+  const rows = [
+    ['Sign-on', '02T22:00', '02T22:10'],
+    ['trip', '02T22:10', '02T23:10'],
+    ['Instruktør', '02T23:10', '02T23:50'],
+    ['trip', '02T23:50', '03T00:20'],
+    ['deadhead', '03T00:20', '03T00:35'],
+    ['Sign-off', '03T00:35', '03T00:40'],
+  ];
+  const activities = rows.map(([type, start, end], index) => ({
+    id: 'a0000000-0000-4000-8000-00000000005' + index, type, start: '2031-01-' + start + '+01:00',
+    end: '2031-01-' + end + '+01:00', raw_code: type, source_start: null, source_end: null,
+    from_place: null, to_place: null, trip: type === 'trip' ? String(10 + index) : null,
+    line: type === 'trip' ? '20' : null,
+    direction: type === 'trip' ? (index === 1 ? 'Utgående' : 'Inngående') : null,
+    uncertainty: null, provenance: null,
+  }));
+  const plan = {
+    id: workday_id, source_draft_id, source_revision: 1, state: 'confirmed', confirmed_at: started_at,
+    final_end: activities[5].end, expires_at, acknowledgements: [], classifications: {}, unknowns: [],
+    draft: {service_date: '2031-01-02', vehicle_duty: null, realtime_duty: null, physical_bus: '0007', activities},
+  };
+  const lifecycle = {workday_id, started_at, expires_at, ended_at: null, state: 'active', revision: 1};
+  const bus = {workday_id, expires_at, revision: 1, physical_bus: '0007'};
+  const outcomes = {workday_id, expires_at, revision: 0, outcomes: activities.map(item => ({activity_id: item.id, outcome: 'unregistered'}))};
+  await fixture(page, baseURL, [{id: workday_id, source_draft_id, source_revision: 1, service_date: plan.draft.service_date, state: 'active', expires_at}]);
+  const path = '/private-api/workdays/' + workday_id;
+  const selectionWrites: string[] = [];
+  const logged: string[] = [];
+  await page.route('**' + path + '**', async route => {
+    const resource = new URL(route.request().url()).pathname.slice(path.length);
+    const method = route.request().method();
+    if (method === 'POST' && resource === '/outcome') {
+      const body = route.request().postDataJSON();
+      logged.push(body.activity_id);
+      outcomes.revision++;
+      const target = outcomes.outcomes.find(item => item.activity_id === body.activity_id)!;
+      target.outcome = body.outcome;
+      return route.fulfill({json: {operation_id: body.operation_id, result: outcomes}});
+    }
+    if (method !== 'GET') selectionWrites.push(resource);
+    const reads: Record<string, object> = {
+      '': plan, '/recap': {plan, lifecycle, bus, outcomes}, '/lifecycle': lifecycle, '/physical-bus': bus,
+      '/driving-trip': {workday_id, trip: {activity_id: activities[1].id, selection_revision: 1, active: true}},
+    };
+    return reads[resource] ? route.fulfill({json: reads[resource]}) : route.fallback();
+  });
+
+  const open = page.getByRole('button', {name: /Åpne plan 2031-01-02/});
+  const planned = page.getByRole('button', {name: /Vis planlagte aktiviteter/});
+  const section = page.getByRole('region', {name: 'Åpnet aktivitet'});
+  const picker = page.getByRole('combobox', {name: 'Åpne aktivitet'});
+  await open.click();
+  await planned.click();
+  await expect(picker.locator('option')).toHaveCount(7);
+  await expect(page.getByText(/^Aktiv kjøring:.*Utgående/)).toBeVisible();
+  await picker.selectOption(activities[0].id);
+  for (let index = 0; index < activities.length; index++) {
+    await expect(section).toHaveAttribute('data-selected-activity-id', activities[index].id);
+    if (index + 1 < activities.length) await section.getByRole('button', {name: 'Neste aktivitet'}).click();
+  }
+  for (let index = activities.length - 1; index >= 0; index--) {
+    await expect(section).toHaveAttribute('data-selected-activity-id', activities[index].id);
+    if (index > 0) await section.getByRole('button', {name: 'Forrige aktivitet'}).click();
+  }
+  await picker.selectOption(activities[3].id);
+  await expect(section.getByText(/Inngående/)).toBeVisible();
+  await expect(page.getByText(/^Aktiv kjøring:.*Utgående/)).toBeVisible();
+  expect(logged).toEqual([]);
+  await section.getByLabel('Manuell aktivitetsstatus').selectOption('skipped');
+  await section.getByRole('button', {name: 'Lagre aktivitetsstatus'}).click();
+  await expect(section.getByText('Lagret: Hoppet over')).toBeVisible();
+  await page.getByRole('button', {name: 'Lukk planen'}).click();
+  await open.click();
+  await expect(picker).toBeVisible();
+  await picker.selectOption(activities[3].id);
+  await expect(section.getByText('Lagret: Hoppet over')).toBeVisible();
+  await expect(page.getByText(/^Aktiv kjøring:.*Utgående/)).toBeVisible();
+  expect(logged).toEqual([activities[3].id]);
+  expect(selectionWrites).toEqual([]);
+});
