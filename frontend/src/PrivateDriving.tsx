@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Plan } from './PrivateConfirmation';
 import type { Content } from './PrivateDrafts';
@@ -16,7 +16,7 @@ import { readDrivingTrip, selectDrivingTrip, type DrivingTripSelection } from '.
 import { drivingRoadRoute, useDrivingStops, type DrivingStopState } from './drivingStops';
 import type { StopCall } from './stopProgression';
 import { activityChoiceLabel } from './activityChoiceLabel';
-import { dayTypeLabels } from './dayOverview';
+import { dayTypeLabels, osloDateTime } from './dayOverview';
 import './driving.css';
 
 type Activity = Content['activities'][number];
@@ -26,7 +26,9 @@ type Props = { visible: boolean; plan: Plan; lifecycle: Lifecycle; request: Requ
   back: () => void; fullscreen: () => void; restoreFullscreen: boolean; closed: () => void; unavailable: () => void;
   anchorContinuity: PositionAnchorContinuity; correction?: SavedStopAnchor; };
 type Notice = {id: string; title: string; scope: 'stops' | 'section' | 'area' | 'line' | 'network' | 'uncertain';
-  positions: number[]; cancelled: number[]; valid_until: string; urgent: boolean; from?: string; to?: string; area?: string};
+  positions: number[]; cancelled: number[]; valid_until: string; urgent: boolean; from?: string; to?: string; area?: string;
+  summary?: string | null; description?: string | null; advice?: string | null;
+  source?: 'manual' | 'entur'; source_note?: string | null; line?: string | null; valid_from?: string | null};
 
 const emptyStops: DrivingStopState = {calls: [], position: null, phase: 'unknown'};
 const timestamp = (value: string | null) => value ? Date.parse(value) : NaN;
@@ -66,6 +68,8 @@ export function useDriverNotices(planId: string, activityId: string | undefined,
         if (data?.workday_id !== planId || data.activity_id !== activityId || !Number.isFinite(Date.parse(data.server_now))
           || !Array.isArray(data.notices) || data.notices.length > 1000 || !data.notices.every((item: any) =>
             typeof item?.id === 'string' && typeof item.title === 'string' && Number.isFinite(Date.parse(item.valid_until))
+            && [item.summary, item.description, item.advice, item.source_note, item.line].every(value => value == null || typeof value === 'string')
+            && (item.valid_from == null || Number.isFinite(Date.parse(item.valid_from)))
             && typeof item.urgent === 'boolean' && ['stops', 'section', 'area', 'line', 'network', 'uncertain'].includes(item.scope)
             && [item.positions, item.cancelled].every(positions => Array.isArray(positions) && positions.every(value => Number.isSafeInteger(value) && value > 0 && value <= 250)))) throw Error();
         observeOperationalTime(data.server_now);
@@ -91,14 +95,51 @@ function WarningMark() {
 }
 
 function NoticeStrip({items}: {items: Notice[]}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = items.find(item => item.id === selectedId);
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const openId = selected?.id;
+  useLayoutEffect(() => {
+    if (openId) heading.current?.focus({preventScroll: true});
+    else trigger.current?.focus({preventScroll: true});
+  }, [openId]);
+  useEffect(() => {
+    if (selectedId && !openId) setSelectedId(null);
+  }, [selectedId, openId]);
+
   if (!items.length) return null;
   return <aside className="driving-alerts" aria-label="Avvik for kjøringen">
-    {items.slice(0, 2).map(item => <div key={item.id} className="driving-alert">
-      <span className="driving-role"><WarningMark /> {item.scope === 'uncertain' ? 'Strekning uavklart' : item.scope === 'area' ? 'Område · ' + item.area : 'Trafikkavvik'}</span>
-      <strong>{item.scope === 'section' ? 'Omkjøring fra ' + item.from + ' til ' + item.to : item.title}</strong>
-      {item.scope === 'section' && <span>{item.title}</span>}
-    </div>)}
-    {items.length > 2 && <span>{items.length - 2} flere avvik i Dagen din</span>}
+    <div className="driving-alert-cards" hidden={!!selected}>
+      {items.slice(0, 2).map(item => <button key={item.id} type="button" className="driving-alert"
+        onClick={event => { trigger.current = event.currentTarget; setSelectedId(item.id); }}>
+        <span className="driving-role"><WarningMark /> {item.scope === 'uncertain' ? 'Strekning uavklart' : item.scope === 'area' ? 'Område · ' + item.area : 'Trafikkavvik'}</span>
+        <strong>{item.scope === 'section' ? 'Omkjøring fra ' + item.from + ' til ' + item.to : item.title}</strong>
+        {item.scope === 'section' && <span>{item.title}</span>}
+      </button>)}
+      {items.length > 2 && <span>{items.length - 2} flere avvik i Dagen din</span>}
+    </div>
+    {selected && <section className="driving-alert-detail" aria-labelledby={headingId} onKeyDown={event => {
+      if (event.key === 'Escape') setSelectedId(null);
+    }}>
+      <div className="driving-alert-detail-header">
+        <h2 ref={heading} id={headingId} tabIndex={-1}>Trafikkavvik</h2>
+        <button type="button" onClick={() => setSelectedId(null)}>Lukk avvik</button>
+      </div>
+      <div className="driving-alert-detail-text" tabIndex={0} role="region" aria-label="Avvikstekst">
+        <h3>{selected.title}</h3>
+        {[...new Set([selected.summary, selected.description, selected.advice])].filter(value => value && value !== selected.title)
+          .map(value => <p key={value}>{value}</p>)}
+        {selected.scope === 'section' && <p>Strekning {selected.from} → {selected.to}</p>}
+        {selected.scope === 'area' && <p>Område {selected.area}</p>}
+        {selected.line && <p>Linje på turen {selected.line}</p>}
+        {selected.source === 'entur' && <p>Kilde: Entur</p>}
+        {selected.source === 'manual' && <p>Kilde: {selected.source_note || 'Manuelt registrert'}</p>}
+        {selected.valid_from && <p>Gyldig fra {osloDateTime(selected.valid_from)}</p>}
+        <p>Gyldig til {osloDateTime(selected.valid_until)}</p>
+      </div>
+    </section>}
   </aside>;
 }
 
