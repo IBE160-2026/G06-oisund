@@ -58,13 +58,10 @@ def route_options(request: Request, day: date, line: Annotated[str, Query(max_le
         return {'routes': sorted(available.values(), key=lambda item: (item['name'], item['ref']))[:35]}
 
 
-def title_of(content):
-    for field in ('summary', 'description'):
-        items = content.get(field, ())
-        preferred = next((item for item in items if (item.get('language') or '').lower() in {'no', 'nb', 'nn'}), None)
-        if preferred or items:
-            return (preferred or items[0])['text'][:300]
-    return 'Melding fra Entur'
+def notice_text(content, field):
+    items = content.get(field, ())
+    preferred = next((item for item in items if (item.get('language') or '').lower() in {'no', 'nb', 'nn'}), None)
+    return (preferred or items[0])['text'] if items else None
 
 
 def active_end(content, now):
@@ -113,7 +110,7 @@ def project_notices(conn, owner, activity, route):
         return variants
 
     rows = conn.execute(
-        """SELECT id,title,summary,source_note,line_scope,line_tags,geography,valid_until FROM workday_notices
+        """SELECT id,title,summary,description,source_note,line_scope,line_tags,geography,valid_from,valid_until FROM workday_notices
         WHERE owner=%s AND status='registered' AND valid_until>%s AND expires_at>%s
         AND (valid_from IS NULL OR valid_from<=%s) ORDER BY valid_until,id""", (owner, now, now, now),
     ).fetchall()
@@ -122,8 +119,10 @@ def project_notices(conn, owner, activity, route):
         geo = row['geography']
         scoped = manual_scope(row, activity, route, dated_variants() if geo and geo['kind'] == 'section' else ())
         if scoped:
-            result.append({**scoped, 'id': str(row['id']), 'title': row['title'], 'valid_until': row['valid_until'],
-                           'source': 'manual', 'urgent': False})
+            result.append({**scoped, 'id': str(row['id']), 'title': row['title'], 'summary': row['summary'],
+                           'description': row['description'], 'source_note': row['source_note'],
+                           'valid_from': row['valid_from'], 'valid_until': row['valid_until'],
+                           'line': activity.get('line'), 'source': 'manual', 'urgent': False})
     for key, state in notices.operational_sources(conn, feed, now, route):
         if state != 'active':
             continue
@@ -135,7 +134,13 @@ def project_notices(conn, owner, activity, route):
         fields = has_section(content['affects'])
         scoped = narrowest(list(automatic_scope(content, route, dated_variants() if fields else ())))
         if scoped:
-            result.append({**scoped, 'id': key, 'title': title_of(content), 'valid_until': end,
-                           'source': 'entur', 'urgent': content.get('severity') in {'severe', 'verySevere'}})
+            summary = notice_text(content, 'summary')
+            description = notice_text(content, 'description')
+            title = summary or description or 'Melding fra Entur'
+            result.append({**scoped, 'id': key, 'title': title,
+                           'description': description if description != title else None,
+                           'advice': notice_text(content, 'advice'), 'valid_until': end,
+                           'line': activity.get('line'), 'source': 'entur',
+                           'urgent': content.get('severity') in {'severe', 'verySevere'}})
     return {'server_now': now, 'notices': sorted(result, key=lambda item: (not item['urgent'], item['valid_until'], item['id']))[:1000],
             'feed': feed['status'], 'old': feed['old']}

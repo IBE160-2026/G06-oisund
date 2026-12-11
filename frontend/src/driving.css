@@ -134,9 +134,11 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
 .driving-content {
   min-height: 0;
   display: grid;
-  align-items: center;
+  align-content: safe center;
+  align-items: start;
   gap: 30px;
 }
+.driving-view > .driving-content { overflow: auto; }
 .driving-content.with-alerts { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 .driving-sequence { min-width: 0; margin: 0 0 0 10px; padding: 0; list-style: none; }
 .driving-sequence .driving-stop {
@@ -164,11 +166,29 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
 .driving-task { min-width: 0; border-left: 7px solid var(--drive-info); padding: 13px 26px; }
 .driving-task strong, .driving-alert strong { display: block; font-size: clamp(26px, 4.75vw, 54px); line-height: 1.12; letter-spacing: -.02em; }
 .driving-task p { color: var(--drive-secondary); font-size: 22px; margin: .65rem 0 0; }
-.driving-alerts { display: grid; gap: 0.75rem; }
+.driving-alerts { min-width: 0; }
+.driving-alert-cards:not([hidden]) { display: grid; gap: .75rem; }
 .driving-alert {
+  position: relative;
+  border: 0;
   border-left: 7px solid var(--drive-attention);
+  border-radius: 0;
   min-width: 0;
-  padding: 10px 0 10px 26px;
+  background: var(--drive-bg);
+  color: var(--drive-text);
+  text-align: start;
+  padding: 10px 2rem 10px 26px;
+}
+.driving-alert::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: .7rem;
+  width: .45rem;
+  height: .45rem;
+  border: solid var(--drive-attention);
+  border-width: 2px 2px 0 0;
+  transform: translateY(-50%) rotate(45deg);
 }
 .driving-alert strong {
   display: -webkit-box;
@@ -180,7 +200,38 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
   overflow-wrap: anywhere;
 }
 .driving-alert .driving-role { display: block; color: var(--drive-attention); }
-.driving-alert > span:last-child:not(.driving-role) { margin-top: .35rem; display: block; color: var(--drive-secondary); }
+.driving-alert > span:last-child:not(.driving-role) {
+  margin-top: .35rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--drive-secondary);
+}
+.driving-alert-detail {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  max-height: min(45dvh, 24rem);
+  border-left: 7px solid var(--drive-attention);
+  padding-inline: .75rem .4rem;
+}
+.driving-alert-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.driving-alert-detail h2 { margin: 0; color: var(--drive-attention); font-size: 1rem; }
+.driving-alert-detail button {
+  min-height: 44px;
+  border: 1px solid var(--drive-control);
+  background: var(--drive-bg);
+  color: var(--drive-text);
+  padding: .25rem .65rem;
+}
+.driving-alert-detail-text { overflow: auto; padding: .35rem .35rem .35rem 0; overflow-wrap: anywhere; }
+.driving-alert-detail-text h3, .driving-alert-detail-text p { margin: 0 0 .4rem; }
+.driving-alert-detail-text p { white-space: pre-line; }
 .driving-footer {
   border-top: 1px solid var(--drive-secondary);
   padding-top: 13px;
@@ -220,6 +271,7 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
   font: 650 20px system-ui, sans-serif;
 }
 .driving-view :focus-visible { outline: 3px solid var(--drive-info); outline-offset: 4px; }
+.driving-view :is(.driving-alert, .driving-alert-detail-text):focus-visible { outline-offset: -3px; }
 .driving-view h1:focus { outline: none; }
 .private-view .private-shift-start { position: relative; margin-block: .5rem .65rem; padding: .7rem .85rem; }
 .private-shift-start > div:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .8rem; }
@@ -264,7 +316,7 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
   .driving-sign { width: 53px; height: 53px; border-width: 5px; font-size: 29px; }
   .driving-sign.three-digits { font-size: 22px; }
   .driving-speed p { font-size: 12px; }
-  .driving-content.with-alerts { grid-template-columns: minmax(0,1fr); align-content: center; }
+  .driving-content.with-alerts { grid-template-columns: minmax(0,1fr); }
   .driving-content { gap: 9px; }
   .driving-role { font-size: 13px; }
   .driving-footer { font-size: 13px; padding-top: 7px; }
@@ -285,13 +337,17 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
   .driving-sign { width: 46px; height: 46px; border-width: 5px; font-size: 25px; }
   .driving-sign.three-digits { font-size: 18px; }
   .driving-speed p { font-size: 12px; }
-  .driving-content.with-alerts { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); gap: 14px; }
+  .driving-content.with-alerts { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 14px; }
   .driving-sequence .driving-stop { padding: 3px 0 4px 13px; }
   .driving-sequence .driving-stop.focus-stop { padding: 5px 0 5px 9px; }
   .driving-stop-name, .with-alerts .driving-stop-name { font-size: 17px; }
   .focus-stop .driving-stop-name, .with-alerts .focus-stop .driving-stop-name { font-size: 25px; }
   .driving-role { font-size: 11px; }
-  .driving-alert strong { font-size: 20px; }
+  .driving-alert-cards:not([hidden]) { gap: .35rem; }
+  .driving-alert { min-height: 44px; padding-block: 3px; padding-inline-start: 10px; }
+  .driving-alert strong { margin-top: 2px; font-size: 17px; }
+  .driving-alert-detail { max-height: 34dvh; }
+  .driving-alert-detail-text { font-size: .9rem; }
   .driving-alert > span:last-child:not(.driving-role) { font-size: 12px; }
   .driving-warning-mark { width: 17px; height: 17px; }
   .driving-task strong { font-size: 28px; }
@@ -371,6 +427,14 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
 }
 @media (orientation: landscape) and (max-height: 470px) {
   .driver-speed-area { grid-column: 3; grid-row: 1; }
+  .driving-speed .driving-limit-warning {
+    display: flex;
+    align-items: baseline;
+    gap: .25rem;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .driving-limit-warning strong { font-size: 20px; }
   .driving-own-speed { font-size: 11px; }
   .driving-period { gap: .75rem; }
   .driving-period-list li { padding-block: .25rem; }
