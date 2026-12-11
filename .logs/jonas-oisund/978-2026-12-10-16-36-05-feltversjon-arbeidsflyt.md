@@ -200,3 +200,25 @@ Feltserveren bygde `index-CiD5fAfI.js`, tok backup og aktiverte `9dd4743956f2fe4
 ### Åpne punkter
 
 - Feltprøve med installert app, fysisk posisjon og faktisk 413-kjøring ligger allerede i åpne punkter.
+
+## 2026-12-11 kl. 22:33 — Jonas Øisund
+
+### Oppgave
+
+Verifiser aktivitetsoversikten før, mellom og etter ruteturene. Behold separate aktiviteter i Dagen din og planleggingen.
+
+### Plan
+
+- Sammenlign den tidligere periodeoversikten i `e885fa2`, endringen i `9813883` og aktiv release `9dd4743`. Gjenskap feilen mot lokal kopi av den aktive koden.
+- Bruk den anonymiserte 413-PDF-en som grunnlag for avgangstid og strekning. Legg til en andre rutetur i et isolert testskift og gå gjennom det fra start til kvittering.
+
+### Resultat
+
+- Aktiv serverrelease var `9dd4743956f2fe498c0bcffb90aa4066a53366df` med `index-CiD5fAfI.js`. Tidligere oversikt brukte passasjerturer som periodegrenser. Endringen 10. desember gjorde alle kjøreetapper til grenser. Første periode og mellomperioden bestod i serverbygget. Etter siste rutetur viste det feilaktig «Mellom turer», viste ingen aktiviteter i lista og beskrev returtomkjøringen som neste ruteavgang.
+- Lokal commit `ca33f8d29378b49a367506bb2503bdf2f2ce1673`, bygg `main-DZK_rEGW.js`, bruker ruteturene til å avgrense oversikten og beholder etappevis registrering. Etter siste rutetur vises returtomkjøring og avslutning med planlagt skiftslutt. Etter fullført returtomkjøring står avslutningen igjen. Dagen din henter oppdatert registrert status ved retur fra kjørevisningen.
+- Fullskiftet med to ruteturer og åtte aktiviteter bestod i nettleser og på fysisk Lenovo TB361FU med Android 16 og Brave, stående 800 × 1085 og liggende 1280 × 605. Verifisert to klare-overganger, fem gjennomførte kjøreetapper, tapt svar med gjenoppretting, skiftkvittering og åtte separate aktiviteter i Dagen din og planlegging. Anonymisert Eksempel 5 ble også importert gjennom brukerflaten og viste fem separate aktiviteter. 28 backendprøver og to nettleserprøver bestod.
+- Skjermbilder ligger i `tmp/shift-periods-android/`. Feltserveren kjørte fortsatt `9dd4743` etter prøven.
+
+### Åpne punkter
+
+Ingen innenfor denne verifiseringen.
