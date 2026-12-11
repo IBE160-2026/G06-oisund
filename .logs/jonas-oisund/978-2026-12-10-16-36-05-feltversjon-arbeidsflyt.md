@@ -177,3 +177,26 @@ Prøv den utrullede 413-visningen på tilkoblet Lenovo og i simulert mobilnettle
 ### Åpne punkter
 
 - Fullfør 413-prøven på fysisk Lenovo etter opplåsing.
+
+## 2026-12-11 kl. 07:25 — Jonas Øisund
+
+### Oppgave
+
+Gjenopprett oppsummeringen før første rutetur med «Klar på første stopp», også under aktiv tomkjøring, og rull ut rettelsen på feltserveren.
+
+### Plan
+
+- Gjenbruk oppsummeringen av planlagt arbeid og første avgang i kjørevisningen. Lagre fullført tomkjøring og første holdepunkt i samme operasjon.
+- Prøv både overgang og gjenopptak i isolert PostgreSQL. Bygg og aktiver verifisert commit via ordinær serverutrulling.
+
+### Resultat
+
+Commit `9dd4743956f2fe498c0bcffb90aa4066a53366df` viser planlagt oppmøte, aktiv tomkjøring, linje, tidspunkt og startsted. Klar-knappen åpner den neste ruteturen på bekreftet første stopp og registrerer den aktive tomkjøringen som fullført. Den ordinære avslutningsknappen er tilgjengelig som før.
+
+To nettleserprøver bestod, med 413 fra Olavsvern i liggende mobilvisning. Prøven avviste feil stopp uten å endre utfall, og en mistet respons kunne gjenopprettes uten dobbel registrering. 28 backendprøver bestod.
+
+Feltserveren bygde `index-CiD5fAfI.js`, tok backup og aktiverte `9dd4743956f2fe498c0bcffb90aa4066a53366df`. API, database og tunnel bestod etterkontrollen. Forrige release `02691b1deb40dbe9483825b9dd565ee1831109d1` ble beholdt som tilbakevei.
+
+### Åpne punkter
+
+- Feltprøve med installert app, fysisk posisjon og faktisk 413-kjøring ligger allerede i åpne punkter.
