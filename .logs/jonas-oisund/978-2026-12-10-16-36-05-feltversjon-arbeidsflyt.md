@@ -157,3 +157,23 @@ Den mergede commiten bygde på serveren med frontend `index-nEsXbjC4.js`. Utrull
 ### Åpne punkter
 
 - Gjennomfør den allerede registrerte feltprøven med installert app, fysisk GPS og faktisk skilting på 413.
+
+## 2026-12-11 kl. 06:44 — Jonas Øisund
+
+### Oppgave
+
+Prøv den utrullede 413-visningen på tilkoblet Lenovo og i simulert mobilnettleser. Kontroller begge avvik og synligheten av neste stopp og fartsvarselet.
+
+### Plan
+
+- Bekreft aktiv servercommit og bygg samme nettbrettfrontend med serverens Dockerfile. Bruk et lokalt API med egen konto og isolerte avvik, GPS og fartsgrunnlag i prøvene.
+
+### Resultat
+
+- Feltserveren kjørte `02691b1deb40dbe9483825b9dd565ee1831109d1`. Lokalt nettbrettbygg fikk samme JS- og CSS-ressurs-ID-er som serverbygget. Testdata ble holdt i det isolerte miljøet.
+- Chromium med simulert berøring bestod i 873 × 393, 667 × 375 og 1230 × 750. Begge kort kunne åpnes, og Sandvika Nyrud, 50 km/t og «30 km/t om 270 m» var synlige med kortene og med hvert avvik åpent. Ved 667 × 375 ble overskriften «Trafikkavvik» delt over to linjer i detaljpanelet. Skjermbilder og målinger ligger i `tmp/lenovo-02691b1-20261211/`.
+- Lenovo TB361FU med Android 16 ble funnet via USB. Låseskjermen hindret kontroll av hva som ble vist på nettbrettet.
+
+### Åpne punkter
+
+- Fullfør 413-prøven på fysisk Lenovo etter opplåsing.
