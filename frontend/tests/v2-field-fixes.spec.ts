@@ -479,7 +479,7 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   expect(denied).toBe(denialsAtSignOut);
 });
 
-test('the departure overview finishes deadhead and confirms the first stop in one retryable action', async ({page}, testInfo) => {
+test('all three driving periods preserve the shift and the retryable first-stop transition', async ({page}, testInfo) => {
   const account = 'synthetic-field-' + randomBytes(8).toString('hex');
   const password = randomBytes(24).toString('hex');
   const setup = `
@@ -501,12 +501,23 @@ owner = provision(name, password)
 value = facts()
 value['physical_bus'] = '4210'
 trip = dict(value['activities'][0], line='413', trip='1002', direction='Inngående',
-            from_place='Olavsvern', to_place='Sandvika Nyrud')
+            from_place='Olavsvern', to_place='Skipper Arnesens veg',
+            start='2031-01-02T07:40+01:00', end='2031-01-02T08:13+01:00')
 deadhead = dict(trip, id=str(uuid4()), type='deadhead', line=None, trip='80478', from_place='Garasje Gimle',
-                to_place='Olavsvern', start='2031-01-02T09:15+01:00', end='2031-01-02T09:50+01:00')
+                to_place='Olavsvern', start='2031-01-02T06:59+01:00', end='2031-01-02T07:38+01:00')
 sign_on = dict(deadhead, id=str(uuid4()), type='Sign-on', trip=None, to_place=None,
-               start='2031-01-02T09:00+01:00', end=deadhead['start'])
-value['activities'] = [sign_on, deadhead, trip]
+               start='2031-01-02T06:51+01:00', end='2031-01-02T06:54+01:00')
+def leg(kind, number, start, end, origin, destination, line=None):
+    return dict(trip, id=str(uuid4()), type=kind, trip=number, line=line,
+                start='2031-01-02T' + start + '+01:00', end='2031-01-02T' + end + '+01:00',
+                from_place=origin, to_place=destination)
+
+pause = leg('MealBreak', None, '08:13', '08:33', 'Skipper Arnesens veg', None)
+transfer = leg('deadhead', '80479', '08:33', '09:05', 'Skipper Arnesens veg', 'Olavsvern')
+second = leg('trip', '1004', '12:00', '13:00', 'Olavsvern', 'Skipper Arnesens veg', '413')
+return_leg = leg('deadhead', '80480', '13:00', '13:20', 'Skipper Arnesens veg', 'Garasje Gimle')
+sign_off = leg('Sign-off', None, '13:20', '13:25', None, 'Garasje Gimle')
+value['activities'] = [sign_on, deadhead, trip, pause, transfer, second, return_leg, sign_off]
 with httpx.Client(base_url=URL) as client:
     assert login(client, ([name], [owner], password)).status_code == 200
     draft, _, decisions = prepare(client, value)
@@ -518,24 +529,26 @@ stamp = datetime.now(timezone.utc)
 checksum = '5' * 64
 revision = 'nsr-troms-1211-' + checksum
 source = source_metadata(revision, '1211', checksum, stamp, None, SOURCE_URL)
-ref = frozen(trip['id'], 'ready', value['service_date'], [1, 2], [0, 1])
-ref.update(line_id='TRO:Line:1_413', direction='inbound', headsign='Sandvika Nyrud', selected_at=stamp.isoformat(),
+ref = frozen(trip['id'], 'ready', value['service_date'], [1, 2, 3], [0, 1, 2])
+ref.update(line_id='TRO:Line:1_413', direction='inbound', headsign='Tromstun via Reinen skole', selected_at=stamp.isoformat(),
            position_coordinate_revision=revision, field_decisions={key: {'mode': 'source'} for key in ('direction','destination','stops')})
 ref['provenance'].update(provider='synthetic', generation='1', sha256=checksum, nsr_revision=revision, observed_at=stamp.isoformat())
 with database() as conn:
-    for call, record, stop in zip(ref['calls'], synthetic_sidecar()['stops'], ('Olavsvern', 'Sandvika Nyrud')):
-        call.update(name=stop, headsign='Sandvika Nyrud', departure=None, stop_place_id=record['stop_place_id'])
+    for call, record, stop in zip(ref['calls'], synthetic_sidecar()['stops'], ('Olavsvern', 'Sandvika Nyrud', 'Skipper Arnesens veg')):
+        call.update(name=stop, headsign=ref['headsign'], departure=None, stop_place_id=record['stop_place_id'])
         call['arrival'].update(raw_time='20:00:00', day_offset=0)
         validity = {'valid_from': '2031-01-01T00:00:00+01:00', 'valid_until': '2031-01-03T00:00:00+01:00'}
         record.update(quay_validity=validity, stop_place_validity=validity)
         conn.execute('INSERT INTO public_quay_versions VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
                      (revision, record['quay_id'], Jsonb(source), Jsonb(record)))
-    conn.execute('INSERT INTO workday_route_references(workday_id,activity_id,reference) VALUES(%s,%s,%s)',
-                 (plan['id'], trip['id'], Jsonb(ref)))
-print(json.dumps([plan['id'], deadhead['id'], trip['id']]))
+    for activity in (trip, second):
+        conn.execute('INSERT INTO workday_route_references(workday_id,activity_id,reference) VALUES(%s,%s,%s)',
+                     (plan['id'], activity['id'], Jsonb(dict(ref, activity_id=activity['id']))))
+print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
 `;
-  const [workday, deadhead, trip] = JSON.parse(execFileSync('docker', ['exec', '-i', '-e',
-    'PYTHONPATH=/app:/app/tests', project + '-private-api-1', 'python', '-'], {input:setup, encoding:'utf8'})) as string[];
+  const [workday, activities] = JSON.parse(execFileSync('docker', ['exec', '-i', '-e',
+    'PYTHONPATH=/app:/app/tests', project + '-private-api-1', 'python', '-'], {input:setup, encoding:'utf8'})) as [string,string[]];
+  const [,deadhead,trip,,transfer,second,returnLeg,signOff] = activities;
   await page.setViewportSize({width:873,height:393});
   await page.goto('/private');
   await page.getByLabel('Brukernavn').fill(account);
@@ -550,10 +563,12 @@ print(json.dumps([plan['id'], deadhead['id'], trip['id']]))
   await expect(drive).toHaveAttribute('data-activity-id', deadhead);
   await expect(drive.getByRole('heading', {name:'Før første tur'})).toBeVisible();
   const work = drive.getByRole('list', {name:'Planlagt arbeid'});
+  const kinds = () => work.getByRole('listitem').evaluateAll(rows => rows.map(row => row.getAttribute('data-period-activity')));
+  expect(await kinds()).toEqual(['Sign-on','deadhead']);
   await expect(work).toContainText('Garasje Gimle');
   await expect(work.locator('[aria-current="step"]')).toContainText('Tomkjøring');
-  await expect(drive.getByText('10:00 · Olavsvern')).toBeVisible();
-  await expect(drive.getByText('Linje 413 · Sandvika Nyrud')).toBeVisible();
+  await expect(drive.getByText('07:40 · Olavsvern')).toBeVisible();
+  await expect(drive.getByText('Linje 413 · Tromstun via Reinen skole')).toBeVisible();
   const ready = drive.getByRole('button', {name:'Klar på første stopp'});
   await expect(ready).toBeEnabled();
   await expect(drive.getByRole('button', {name:'Åpne tur', exact:true})).toHaveCount(0);
@@ -583,6 +598,52 @@ print(json.dumps([plan['id'], deadhead['id'], trip['id']]))
   const recap = await (await page.request.get(path + '/recap')).json();
   expect(recap.outcomes.revision).toBe(1);
   expect(recap.outcomes.outcomes).toContainEqual({activity_id:deadhead, outcome:'completed'});
+  const finish = drive.getByRole('button', {name:'Avslutt tur', exact:true});
+  const open = drive.getByRole('button', {name:'Åpne tur', exact:true});
+  await finish.click();
+  await expect(drive.getByRole('heading', {name:'Mellom turer'})).toBeVisible();
+  expect(await kinds()).toEqual(['MealBreak','deadhead']);
+  await open.click();
+  await expect(drive).toHaveAttribute('data-activity-id', transfer);
+  expect(await kinds()).toEqual(['MealBreak','deadhead']);
+  await expect(work.locator('[aria-current="step"]')).toContainText('Tomkjøring');
+  await expect(drive.getByText('12:00 · Olavsvern')).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('mellom-turer.png')});
+  await ready.click();
+  await expect(drive).toHaveAttribute('data-activity-id', second);
+  await finish.click();
+  await expect(drive.getByRole('heading', {name:'Etter siste tur'})).toBeVisible();
+  expect(await kinds()).toEqual(['deadhead','Sign-off']);
+  await open.click();
+  await expect(drive).toHaveAttribute('data-activity-id', returnLeg);
+  expect(await kinds()).toEqual(['deadhead','Sign-off']);
+  await expect(drive.getByText('13:25 · Garasje Gimle')).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('etter-siste-tur.png')});
+  await finish.click();
+  await expect(drive).not.toHaveAttribute('data-activity-id', returnLeg);
+  expect(await kinds()).toEqual(['Sign-off']);
+  await drive.getByRole('button', {name:'Til Dagen din'}).click();
+  await page.getByRole('button', {name:'Vis planlagte aktiviteter (8)'}).click();
+  const select = page.getByRole('combobox', {name:/^Åpne aktivitet/});
+  await expect(select.locator('option')).toHaveCount(9);
+  expect(await select.locator('option').evaluateAll(options => options.slice(1).map(option => (option as HTMLOptionElement).value))).toEqual(activities);
+  await select.selectOption(returnLeg);
+  await expect(page.getByRole('region', {name:'Åpnet aktivitet'})).toHaveAttribute('data-selected-activity-id', returnLeg);
+  await expect(page.getByRole('region', {name:'Registrert aktivitetsstatus'})).toContainText('Lagret: Fullført manuelt');
+  await page.screenshot({path:testInfo.outputPath('dagen-din.png')});
+  const final = await (await page.request.get(path + '/recap')).json();
+  expect(final.outcomes.revision).toBe(5);
+  expect(final.outcomes.outcomes).toEqual(expect.arrayContaining(
+    [deadhead,trip,transfer,second,returnLeg].map(activity_id => ({activity_id,outcome:'completed'}))));
+  expect(final.outcomes.outcomes).toContainEqual({activity_id:signOff, outcome:'unregistered'});
+  await page.getByRole('button', {name:'Avslutt skift', exact:true}).click();
+  await page.getByRole('button', {name:'Bekreft avslutning', exact:true}).click();
+  await expect(page.getByRole('region', {name:'Oppsummering av skift'})).toBeVisible();
+  await page.getByRole('button', {name:'Til forberedelse og planlisten'}).click();
+  await page.getByRole('button', {name:'Åpne 2031-01-02 · versjon 1', exact:true}).click();
+  const editor = page.locator('.draft-form');
+  await expect(editor.locator('fieldset[id^="activity-"]')).toHaveCount(8);
+  for (const id of activities) await expect(editor.locator('#activity-' + id)).toBeVisible();
 });
 
 test('closing the final deadhead survives a lost response and appears in history', async ({page}) => {

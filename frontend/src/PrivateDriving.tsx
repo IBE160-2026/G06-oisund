@@ -15,7 +15,6 @@ import type { PositionAnchorContinuity, SavedStopAnchor } from './positionAnchor
 import { readDrivingTrip, selectDrivingTrip, type DrivingTripSelection } from './drivingResume';
 import { drivingRoadRoute, useDrivingStops, type DrivingStopState } from './drivingStops';
 import type { StopCall } from './stopProgression';
-import { activityChoiceLabel } from './activityChoiceLabel';
 import { dayTypeLabels, osloDateTime } from './dayOverview';
 import './driving.css';
 
@@ -299,9 +298,10 @@ export function PrivateDriving(props: Props) {
   });
   const remainingWork = durations.length ? 'Gjenstående planlagt arbeid: ' + durations.join(', ') + '.' : '';
   const period = drivingPeriod(plan, selection?.activity_id);
-  const passengerDeparture = drivingPeriod(plan, selection?.activity_id, true);
-  const preparing = !passenger && !!passengerDeparture.next;
-  const overview = preparing ? passengerDeparture : period;
+  const passengerOverview = drivingPeriod(plan, selection?.activity_id, true);
+  const overview = passenger ? period : passengerOverview.final && !activity && selection
+    ? {...passengerOverview, offset: period.offset, rows: plan.draft.activities.slice(period.offset)}
+    : passengerOverview;
   const routes = useFrozenRouteReferences({workdayId: plan.id, serviceDate: plan.draft.service_date,
     expiresAt: plan.expires_at, available: true, request, expired});
   const reference = routes.references.find(ref => ref.activity_id === activeId);
@@ -309,7 +309,7 @@ export function PrivateDriving(props: Props) {
   const next = overview.next;
   const upcoming = routes.references.find(ref => ref.activity_id === next?.id);
   const road = usePilotRoad(request);
-  const noticeActivity = preparing ? next?.id : activeId ?? period.rows[0]?.id ?? next?.id;
+  const noticeActivity = !passenger && next ? next.id : activeId ?? overview.rows[0]?.id ?? next?.id;
   const {entries, offline} = useDriverNotices(plan.id, noticeActivity, request);
   const view = (last?.activity === activeId ? last?.view : null) ?? emptyStops;
   const route = useMemo(() => passenger ? drivingRoadRoute(view.calls) : undefined, [passenger, view.calls]);
@@ -318,7 +318,7 @@ export function PrivateDriving(props: Props) {
   const lastStop = view.calls.at(-1);
   const atTerminus = view.position !== null && view.position === lastStop?.position;
   const nextLeg = period.next;
-  const readyAtDeparture = preparing && next?.id === nextLeg?.id && upcoming?.status === 'compatible';
+  const readyAtDeparture = !passenger && next?.id === nextLeg?.id && upcoming?.status === 'compatible';
   const reloadSelection = () => { authoritative.current++; setRetrySelection(value => value + 1); };
   const openNext = nextLeg && <button type="button" className="ready-button"
     disabled={selectionError || finishPending || selecting}
@@ -334,8 +334,7 @@ export function PrivateDriving(props: Props) {
       disabled={selectionError || finishPending || selecting} lock={setReadyPending}
       finishDeadhead={selection?.active ? {activity_id: selection.activity_id, selection_revision: selection.selection_revision} : undefined}
       saved={reloadSelection} reloadSelection={reloadSelection} fallback={!activity && openNext}/>
-      : (!activity || passenger ? openNext : null)}
-    {selectError && <p role="status">Turen kunne ikke åpnes. Prøv igjen.</p>}
+      : null}
   </>;
   const verify = async () => {
     try {
@@ -355,7 +354,7 @@ export function PrivateDriving(props: Props) {
         <div className="driving-route">
           {passenger && <span className="driving-line" aria-label={'Linje ' + (activity?.line ?? 'ukjent')}>{activity?.line ?? '—'}</span>}
           <div><h1 ref={title} tabIndex={-1}>{passenger ? destinations || activity?.to_place || 'Destinasjon uavklart'
-            : preparing || !activity ? overview.title : activityChoiceLabel(activity, plan.classifications[activity.id])}</h1>
+            : overview.title}</h1>
             {passenger && <p>{activity?.direction ?? 'Retning uavklart'}</p>}
             {passenger && (view.phase === 'here' || view.phase === 'manual') && view.position === reference?.start_position && now < timestamp(activity?.start ?? null)
               && <p className="driving-ready-status">Klar ved stoppet · planlagt avgang {drivingTime(activity?.start ?? null)}</p>}</div>
@@ -371,12 +370,16 @@ export function PrivateDriving(props: Props) {
           {atTerminus && next && <div className="driving-departure" aria-label="Turbytte">
             <span className="driving-role">Neste avgang</span>
             {departure}
+            {openNext}
+            {selectError && <p role="status">Turen kunne ikke åpnes. Prøv igjen.</p>}
           </div>}
-        </div> : activity && !preparing ? <p>Bruk Avslutt tur når kjøreetappen er fullført.</p> : <div className="driving-period">
+        </div> : <div className="driving-period">
             <DrivingPeriodRows plan={plan} period={overview} now={now} activeId={activeId}/>
             <div className="driving-departure">
               <span className="driving-role">{overview.final ? 'Planlagt skiftslutt' : overview.title === 'Før første tur' ? 'Første avgang' : 'Neste avgang'}</span>
               {departure || <strong>{drivingTime(plan.final_end)}{endPlace(plan) && ' · ' + endPlace(plan)}</strong>}
+              {!activity && !readyAtDeparture && openNext}
+              {selectError && <p role="status">Turen kunne ikke åpnes. Prøv igjen.</p>}
               <NoticeStrip items={entries.filter(item => !item.positions.length)}/>
             </div>
           </div>}

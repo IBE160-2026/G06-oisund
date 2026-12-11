@@ -54,6 +54,8 @@ export function PrivateWorkdayView(props: Props) {
   const lockProgress = useCallback((value: boolean) => { setProgressLocked(value); props.guardOutcome(value); }, [props.guardOutcome]);
 
   const progress = useWorkdayProgress({ id: plan.id, content: plan.draft, expiresAt: plan.expires_at, validPlan: props.validPlan, request: props.request, mutation: props.mutation, expired: props.expired, suspended: props.suspended, lock: lockProgress, shorten: props.shorten });
+  const loadProgress = useRef(progress.load);
+  loadProgress.current = progress.load;
   useEffect(() => { if (startReview && progress.terminal) { setStartReview(false); progress.setScreen('recap'); } }, [startReview, progress.terminal]);
   const refresh = () => { void progress.load(); };
   const request = props.request;
@@ -93,6 +95,7 @@ export function PrivateWorkdayView(props: Props) {
     fullscreen.leave();
     setDriving(false);
     setResumeBusy(false);
+    void loadProgress.current(true);
     if (!leaving.current) leaving.current = Promise.resolve(openingWrite.current).catch(() => {}).then(() => setPointer(null)).then(() => {
       setDrivingMessage('');
       setReturnUnconfirmed(false);
@@ -174,8 +177,7 @@ export function PrivateWorkdayView(props: Props) {
     {driveMounted && lifecycle && <PrivateDriving visible={driving} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
       expired={props.expired} anchorContinuity={anchorContinuity} correction={correction}
       fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
-      closed={() => { backToDay(); void progress.load(true); }}
-      unavailable={() => { backToDay(); refresh(); }} back={backToDay} />}
+      closed={backToDay} unavailable={backToDay} back={backToDay} />}
     {driving && !driveMounted && !props.suspended && <div role="status">
       {!progress.busy && !progress.snapshot && progress.message ? <>
         {progress.message} <button type="button" onClick={refresh}>Prøv igjen</button>
