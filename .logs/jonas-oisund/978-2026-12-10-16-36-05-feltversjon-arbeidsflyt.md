@@ -136,3 +136,24 @@ Rett overlappingen i liggende kjørevisning og la føreren åpne hele trafikkavv
 ### Åpne punkter
 
 - Avklar synlig historikk for avsluttede manuelle avvik. Feltprøve med installert app og faktisk GPS og skilting på 413 står fortsatt åpen.
+
+## 2026-12-11 kl. 06:35 — Jonas Øisund
+
+### Oppgave
+
+Publiser rettelsen for kjørevisningen på feltserveren, commit og push til GitHub, og fjern testgrenen når innholdet er bevart.
+
+### Plan
+
+- Integrer de tre lokale commitene i `main` med en merge-commit. Kontroller begge foreldrene og identisk filinnhold før sletting av testgrenen.
+- Bygg den eksakte mergede commiten på feltserveren. Bruk den ordinære utrullingen med backup og kontroller aktiv versjon og tilgjengelighet.
+
+### Resultat
+
+Kodecommit `ec3de824df31179e98b65848d5bab565a6e53b5f` og de to Pixel-loggcommitene ble pushet og merget i [PR #2](https://github.com/IBE160-2026/G06-oisund/pull/2). Git bekreftet at både den tidligere hovedgrenen og hele testgrenen var forfedre til `02691b1deb40dbe9483825b9dd565ee1831109d1`. Testgrenen hadde samme filinnhold som den mergede commiten. GitHub-referansen ble fjernet med kontroll av eksakt tip; bare `main` gjenstod på GitHub.
+
+Den mergede commiten bygde på serveren med frontend `index-nEsXbjC4.js`. Utrullingsverktøyet tok backup og aktiverte `02691b1deb40dbe9483825b9dd565ee1831109d1`. Status viste frisk database og privat API og aktiv tunnel. Feltadressen ga forventet videresending til Cloudflare Access. Forrige release `e885fa21ea271cc3ed1ab5c7066724bb86b98028` er bevart som tilbakevei.
+
+### Åpne punkter
+
+- Gjennomfør den allerede registrerte feltprøven med installert app, fysisk GPS og faktisk skilting på 413.
