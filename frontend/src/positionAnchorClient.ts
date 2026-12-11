@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { privateNow } from './privateClock.ts';
 import { recoverOperation } from './recoverOperation.ts';
 import { validStopPaths, type StopCall } from './stopProgression.ts';
+import type { DrivingTripSelection } from './drivingResume.ts';
 
 export type StopRoute = {
   activity_id: string | null; service_date: string | null; journey_id: string | null; pattern_id: string | null;
@@ -24,6 +25,7 @@ export type SavedStopAnchor = Provenance & {
 export type AnchorCommand = {
   activity_id: string; route_basis: string; occurrence_id: string; coordinate_revision: string | null;
   origin: 'manual' | 'gps'; evidence_at: string; carried_from_revision?: number; driving?: true;
+  finish_deadhead?: Pick<DrivingTripSelection, 'activity_id' | 'selection_revision'>;
 };
 type Operation = AnchorCommand & { operation_id: string; expected_revision: number };
 type Latest = { workday_id: string; expires_at: string; revision: number; terminal: boolean; anchor: SavedStopAnchor | null };
@@ -230,6 +232,7 @@ export function usePositionAnchor(auth: StopAuthority, continuity: PositionAncho
               'Velg en forekomst i den bekreftede kjøringen.',
               'Holdeplassen har ingen bekreftet plattformkobling for dette lagringsforsøket.',
               'Tidspunktet for holdepunktet kunne ikke bekreftes.',
+              'Bekreft første stopp på ruteturen som følger tomkjøringen.',
             ].includes(error.apiDetail));
           throw error;
         } finally {

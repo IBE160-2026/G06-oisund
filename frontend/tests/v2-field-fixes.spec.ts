@@ -8,7 +8,7 @@ import { distanceMetres } from '../src/positionSource';
 const project = process.env.COMPOSE_PROJECT_NAME ?? '';
 const origin = process.env.V2_FIELD_UI ?? 'http://127.0.0.1:21651';
 const privateApi = process.env.V2_FIELD_API ?? 'http://127.0.0.1:21653';
-test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207'].includes(project), 'Requires the disposable field-fixes stack');
+test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207', 'ibe160-ready-field-1211'].includes(project), 'Requires the disposable field-fixes stack');
 test.use({baseURL: origin});
 
 for (const mode of ['passenger', 'test trip'] as const) {
@@ -477,6 +477,112 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   // A terminal response must not schedule a new check after sign-out.
   await page.waitForTimeout(1000);
   expect(denied).toBe(denialsAtSignOut);
+});
+
+test('the departure overview finishes deadhead and confirms the first stop in one retryable action', async ({page}, testInfo) => {
+  const account = 'synthetic-field-' + randomBytes(8).toString('hex');
+  const password = randomBytes(24).toString('hex');
+  const setup = `
+import httpx, json
+from datetime import datetime, timezone
+from uuid import uuid4
+from psycopg.types.json import Jsonb
+from app.auth import provision, require_synthetic_accounts
+from app.private_storage import database
+from app.quay_catalogue import source_metadata, SOURCE_URL
+from test_private_access import URL, login
+from test_private_workdays import prepare, confirm, facts
+from test_v2_position_anchor import frozen, synthetic_sidecar
+
+with database() as conn:
+    require_synthetic_accounts(conn)
+name, password = ${JSON.stringify(account)}, ${JSON.stringify(password)}
+owner = provision(name, password)
+value = facts()
+value['physical_bus'] = '4210'
+trip = dict(value['activities'][0], line='413', trip='1002', direction='Inngående',
+            from_place='Olavsvern', to_place='Sandvika Nyrud')
+deadhead = dict(trip, id=str(uuid4()), type='deadhead', line=None, trip='80478', from_place='Garasje Gimle',
+                to_place='Olavsvern', start='2031-01-02T09:15+01:00', end='2031-01-02T09:50+01:00')
+sign_on = dict(deadhead, id=str(uuid4()), type='Sign-on', trip=None, to_place=None,
+               start='2031-01-02T09:00+01:00', end=deadhead['start'])
+value['activities'] = [sign_on, deadhead, trip]
+with httpx.Client(base_url=URL) as client:
+    assert login(client, ([name], [owner], password)).status_code == 200
+    draft, _, decisions = prepare(client, value)
+    reply = confirm(client, draft, decisions)
+    assert reply.status_code == 200, reply.text
+    plan = reply.json()
+
+stamp = datetime.now(timezone.utc)
+checksum = '5' * 64
+revision = 'nsr-troms-1211-' + checksum
+source = source_metadata(revision, '1211', checksum, stamp, None, SOURCE_URL)
+ref = frozen(trip['id'], 'ready', value['service_date'], [1, 2], [0, 1])
+ref.update(line_id='TRO:Line:1_413', direction='inbound', headsign='Sandvika Nyrud', selected_at=stamp.isoformat(),
+           position_coordinate_revision=revision, field_decisions={key: {'mode': 'source'} for key in ('direction','destination','stops')})
+ref['provenance'].update(provider='synthetic', generation='1', sha256=checksum, nsr_revision=revision, observed_at=stamp.isoformat())
+with database() as conn:
+    for call, record, stop in zip(ref['calls'], synthetic_sidecar()['stops'], ('Olavsvern', 'Sandvika Nyrud')):
+        call.update(name=stop, headsign='Sandvika Nyrud', departure=None, stop_place_id=record['stop_place_id'])
+        call['arrival'].update(raw_time='20:00:00', day_offset=0)
+        validity = {'valid_from': '2031-01-01T00:00:00+01:00', 'valid_until': '2031-01-03T00:00:00+01:00'}
+        record.update(quay_validity=validity, stop_place_validity=validity)
+        conn.execute('INSERT INTO public_quay_versions VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',
+                     (revision, record['quay_id'], Jsonb(source), Jsonb(record)))
+    conn.execute('INSERT INTO workday_route_references(workday_id,activity_id,reference) VALUES(%s,%s,%s)',
+                 (plan['id'], trip['id'], Jsonb(ref)))
+print(json.dumps([plan['id'], deadhead['id'], trip['id']]))
+`;
+  const [workday, deadhead, trip] = JSON.parse(execFileSync('docker', ['exec', '-i', '-e',
+    'PYTHONPATH=/app:/app/tests', project + '-private-api-1', 'python', '-'], {input:setup, encoding:'utf8'})) as string[];
+  await page.setViewportSize({width:873,height:393});
+  await page.goto('/private');
+  await page.getByLabel('Brukernavn').fill(account);
+  await page.getByLabel('Passord', {exact:true}).fill(password);
+  await page.getByRole('button', {name:'Logg inn', exact:true}).click();
+  await page.getByRole('combobox', {name:'Side i arbeidsrommet'}).selectOption('plan');
+  await page.getByRole('button', {name:'Åpne plan 2031-01-02 · versjon 1'}).click();
+  await page.getByRole('button', {name:'Start skift', exact:true}).click();
+  await page.getByRole('button', {name:'Bekreft skiftstart', exact:true}).click();
+  const drive = page.getByRole('main', {name:'Kjørevisning'});
+  await drive.getByRole('button', {name:'Åpne tur', exact:true}).click();
+  await expect(drive).toHaveAttribute('data-activity-id', deadhead);
+  await expect(drive.getByRole('heading', {name:'Før første tur'})).toBeVisible();
+  const work = drive.getByRole('list', {name:'Planlagt arbeid'});
+  await expect(work).toContainText('Garasje Gimle');
+  await expect(work.locator('[aria-current="step"]')).toContainText('Tomkjøring');
+  await expect(drive.getByText('10:00 · Olavsvern')).toBeVisible();
+  await expect(drive.getByText('Linje 413 · Sandvika Nyrud')).toBeVisible();
+  const ready = drive.getByRole('button', {name:'Klar på første stopp'});
+  await expect(ready).toBeEnabled();
+  await expect(drive.getByRole('button', {name:'Åpne tur', exact:true})).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('foer-foerste-tur.png')});
+  const path = privateApi + '/workdays/' + workday;
+  let saved = false;
+  await page.route(path + '/position-anchor', async route => {
+    if (route.request().method() !== 'POST' || saved) return route.continue();
+    const command = route.request().postDataJSON();
+    expect(command.finish_deadhead.activity_id).toBe(deadhead);
+    const wrongStop = await route.fetch({postData:{...command, occurrence_id:'ready-o2'}});
+    expect(wrongStop.status()).toBe(422);
+    const before = await (await page.request.get(path + '/recap')).json();
+    expect(before.outcomes.revision).toBe(0);
+    const accepted = await route.fetch();
+    expect(accepted.status()).toBe(200);
+    saved = true;
+    await route.abort();
+  });
+  await ready.click();
+  await expect(drive.getByText(/Lagringen er uavklart/)).toBeVisible();
+  await ready.click();
+  await expect(drive).toHaveAttribute('data-activity-id', trip);
+  await expect(drive.getByRole('list', {name:'Holdeplassprogresjon'})).toContainText('Sandvika Nyrud');
+  const anchor = await (await page.request.get(path + '/position-anchor')).json();
+  expect(anchor.anchor).toMatchObject({activity_id:trip, occurrence_id:'ready-o1', origin:'manual'});
+  const recap = await (await page.request.get(path + '/recap')).json();
+  expect(recap.outcomes.revision).toBe(1);
+  expect(recap.outcomes.outcomes).toContainEqual({activity_id:deadhead, outcome:'completed'});
 });
 
 test('closing the final deadhead survives a lost response and appears in history', async ({page}) => {

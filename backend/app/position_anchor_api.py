@@ -44,6 +44,7 @@ class SaveAnchor(StrictModel):
     driving: bool = Field(default=False, strict=True)
     evidence_at: str = Field(min_length=20, max_length=48)
     carried_from_revision: int | None = Field(default=None, gt=0, le=MAX_RECEIPTS, strict=True)
+    finish_deadhead: SelectTrip | None = None
 
     @field_validator('evidence_at')
     @classmethod
@@ -223,6 +224,8 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
     payload = body.model_dump(mode='json')
     if not body.driving:
         payload.pop('driving')
+    if body.finish_deadhead is None:
+        payload.pop('finish_deadhead')
     digest = draft_storage.fingerprint(identifier, payload)
     with database() as conn:
         owner, plan = access(conn, identifier, request)
@@ -264,6 +267,18 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                                      (identifier,)).fetchone()
             if not selection or selection['activity_id'] != body.activity_id:
                 raise HTTPException(409, 'Valgt aktivitet er endret. Åpne den valgte aktiviteten igjen.')
+        if body.finish_deadhead:
+            expected = body.finish_deadhead
+            if (lifecycle['state'] != 'active' or not trip or not trip['active']
+                    or trip['activity_id'] != expected.activity_id or trip['selection_revision'] != expected.selection_revision):
+                raise HTTPException(409, 'Aktiv tur er endret. Hent lagret turstatus.')
+            driving = [item for item in plan['content']['activities'] if planned_type(plan, item) in DRIVING_TYPES]
+            pair = next(((current, following) for current, following in zip(driving, driving[1:])
+                         if current['id'] == str(expected.activity_id)), None)
+            if (not body.driving or body.origin != 'manual' or body.carried_from_revision is not None
+                    or not pair or planned_type(plan, pair[0]) == 'trip' or planned_type(plan, pair[1]) != 'trip'
+                    or pair[1]['id'] != str(body.activity_id) or call['position'] != route['start_position'] or not point):
+                raise HTTPException(422, 'Bekreft første stopp på ruteturen som følger tomkjøringen.')
         now = conn.execute('SELECT clock_timestamp() AS now').fetchone()['now']
         evidence = position_coordinates.instant(body.evidence_at)
         if not plan['confirmed_at'] - timedelta(seconds=5) <= evidence <= now + timedelta(seconds=5):
@@ -326,6 +341,8 @@ def save(identifier: UUID, body: SaveAnchor, request: Request):
                       route['service_date'], route['journey_id'], route['pattern_id'], call['occurrence_id'],
                       quay, parent, body.origin, evidence, asserted, now, carried))
         if body.driving and body.origin == 'manual' and lifecycle['state'] == 'active':
+            if body.finish_deadhead:
+                workday_outcome_storage.record_outcome(conn, identifier, body.finish_deadhead.activity_id, 'completed')
             save_driving_trip(conn, identifier, body.activity_id, max(revision, (trip['selection_revision'] + 1) if trip else 1), True)
         elif body.driving and body.origin == 'gps':
             # Persist the selection revision when continuing a legacy anchor.

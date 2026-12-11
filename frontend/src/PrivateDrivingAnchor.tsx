@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { privateNow } from './privateClock';
 import { readStopProjection, usePositionAnchor, type PositionAnchorContinuity, type SavedStopAnchor,
-  type StopAuthority, type StopProjection } from './positionAnchorClient';
+  type AnchorCommand, type StopAuthority, type StopProjection } from './positionAnchorClient';
 
-export function PrivateDrivingAnchor({authority, continuity, saved, lock, disabled = false, firstOnly = false}: {
+export function PrivateDrivingAnchor({authority, continuity, saved, lock, disabled = false, firstOnly = false, finishDeadhead, fallback, reloadSelection}: {
   authority: StopAuthority; continuity: PositionAnchorContinuity;
   saved: (anchor: SavedStopAnchor) => void; lock?: (value: boolean) => void; disabled?: boolean; firstOnly?: boolean;
+  finishDeadhead?: AnchorCommand['finish_deadhead']; fallback?: ReactNode; reloadSelection?: () => void;
 }) {
   const [projection, setProjection] = useState<StopProjection>();
   const [selected, setSelected] = useState('');
@@ -37,9 +38,11 @@ export function PrivateDrivingAnchor({authority, continuity, saved, lock, disabl
       activity_id: authority.activityId, route_basis: route.basis,
       occurrence_id: call.occurrence_id, coordinate_revision: call.coordinates?.revision ?? null,
       origin: 'manual', evidence_at: new Date(privateNow()).toISOString(), driving: true,
+      ...(finishDeadhead && {finish_deadhead: finishDeadhead}),
     });
     if (value?.anchor?.activity_id === authority.activityId && value.anchor.occurrence_id === call.occurrence_id) saved(value.anchor);
   }
+  const firstUnavailable = firstOnly && (unavailable || !!projection && !qualified);
   return <div className={firstOnly ? 'ready-at-stop' : 'day-stop-choice'}>
     {!firstOnly && projection && <label>Holdeplass<select aria-label="Holdeplass" value={selected} disabled={disabled || anchor.pending}
       onChange={event => setSelected(event.target.value)}>
@@ -47,12 +50,15 @@ export function PrivateDrivingAnchor({authority, continuity, saved, lock, disabl
       {projection.calls.map(item => <option key={item.occurrence_id} value={item.occurrence_id}
         disabled={!item.quay_id || !item.stop_place_id}>Stopp {item.position} · {item.name ?? 'Ukjent'}</option>)}
     </select></label>}
-    <button type="button" className={firstOnly ? 'ready-button' : undefined} disabled={blocked || unavailable} onClick={() => void confirm()}>
+    {!firstUnavailable && <button type="button" className={firstOnly ? 'ready-button' : undefined} disabled={blocked || unavailable} onClick={() => void confirm()}>
       {firstOnly ? 'Klar på første stopp' : 'Bruk valgt stopp'}
-    </button>
+    </button>}
+    {firstUnavailable && fallback}
     {!firstOnly && projection && !qualified && <p>Velg et stopp med bekreftet plattform i Dagen din.</p>}
     {(unavailable || firstOnly && projection && !qualified || anchor.message) && <p role="status">
       {unavailable || firstOnly && !qualified ? 'Holdeplassene for turen kunne ikke bekreftes.' : anchor.message}
     </p>}
+    {reloadSelection && anchor.message.includes('Aktiv tur er endret.') &&
+      <button type="button" onClick={reloadSelection}>Hent turstatus på nytt</button>}
   </div>;
 }

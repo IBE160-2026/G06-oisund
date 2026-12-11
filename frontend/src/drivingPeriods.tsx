@@ -20,13 +20,13 @@ export function canCloseAfter(plan: Plan, activityId: string) {
     && !['manual', 'Travel to', 'Travel from'].includes(kindOf(plan, activity)) && !!activity.start && !!activity.end);
 }
 
-export function passengerPeriod(plan: Plan, afterTrip?: string) {
+export function drivingPeriod(plan: Plan, afterTrip?: string, passengerOnly = false) {
   const rows = plan.draft.activities;
-  const trips = rows.flatMap((activity,index) => isDriving(plan,activity) ? [index] : []);
-  const selected = trips.find(index => rows[index].id === afterTrip);
-  const next = selected === undefined ? trips[0]
-    : trips.find(index => index > selected);
-  const previous = selected;
+  const trips = rows.flatMap((activity,index) =>
+    (passengerOnly ? kindOf(plan, activity) === 'trip' : isDriving(plan, activity)) ? [index] : []);
+  const selected = rows.findIndex(activity => activity.id === afterTrip);
+  const next = trips.find(index => index > selected);
+  const previous = trips.filter(index => index <= selected).at(-1);
   const start = previous === undefined ? 0 : previous + 1;
   const end = next ?? rows.length;
   const title = previous === undefined && next !== undefined ? 'Før første tur'
@@ -55,7 +55,9 @@ export function endPlace(plan: Plan) {
   return usableText(last?.to_place) ?? (stamp(header?.end_instant ?? null) === stamp(plan.final_end) ? usableText(header?.destination) : null);
 }
 
-export function DrivingPeriodRows({plan, period, now}: {plan:Plan; period:ReturnType<typeof passengerPeriod>; now:number}) {
+export function DrivingPeriodRows({plan, period, now, activeId}: {
+  plan:Plan; period:ReturnType<typeof drivingPeriod>; now:number; activeId?: string;
+}) {
   let previousDuty = period.offset > 0 ? effectiveDuty(plan.draft, period.offset - 1) : null;
   return <ol className="driving-period-list" aria-label="Planlagt arbeid">{period.rows.map((activity,index) => {
     const row = period.offset + index;
@@ -64,10 +66,11 @@ export function DrivingPeriodRows({plan, period, now}: {plan:Plan; period:Return
     const duty = effectiveDuty(plan.draft,row);
     const changing = previousDuty !== null && duty !== null && previousDuty !== duty;
     previousDuty = duty;
-    return <li key={activity.id} data-period-activity={kind}>
+    return <li key={activity.id} data-period-activity={kind} aria-current={activity.id === activeId ? 'step' : undefined}>
       <time dateTime={activity.start ?? undefined}>{drivingTime(activity.start)}–{drivingTime(activity.end)}</time>
       <div><strong>{kind === 'Sign-on' && now < stamp(activity.start) ? 'Planlagt oppmøte' : dayTypeLabels[kind] ?? kind}</strong>
-        {place && <span>{place}</span>}{changing && <span>Vognløpsbytte · {duty}</span>}</div>
+        {place && <span>{place}</span>}{changing && <span>Vognløpsbytte · {duty}</span>}
+        {activity.id === activeId && <span>Pågår</span>}</div>
     </li>;
   })}</ol>;
 }
