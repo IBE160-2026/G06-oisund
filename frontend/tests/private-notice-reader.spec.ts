@@ -109,7 +109,9 @@ test('dirty editor and chosen activity survive reader navigation', async ({ page
   const { plan } = await openedPlan(page, context); await inspectActivity(page, 1);
   await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click();
   await page.getByRole('button', { name: 'Registrer avvik', exact: true }).click(); await page.getByLabel('Tittel', { exact: true }).fill('Unchanged proposal');
+  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await open(page); await region(page).getByRole('button', { name: 'Til avviksvedlikehold', exact: true }).click();
+  await page.getByRole('button', { name: 'Tilbake til ulagret avvik', exact: true }).click();
   await expect(page.getByLabel('Tittel', { exact: true })).toHaveValue('Unchanged proposal'); expect(await beforeUnload(page)).toBe(true);
   const chosen = await (await context.request.get(API + '/workdays/' + plan.id + '/selection')).json(); expect(chosen.activity_id).toBe(plan.draft.activities[0].id);
 });
@@ -121,7 +123,7 @@ test('zero matching differs from zero stored and terminal reader remains read on
   await seed(context, plan, 'All lines', { line_scope: 'all', line_tags: [] });
   await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
   await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
-  await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('history'); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); await open(page);
   await expect(region(page).locator('summary')).toHaveCount(1); await expect(region(page).getByRole('button', { name: /Lagre|Kontrollerte|Avslutt avvik/ })).toHaveCount(0);
@@ -132,7 +134,9 @@ test('pending maintenance command survives consulting and original recovery rema
   await page.getByRole('button', { name: 'Registrer avvik', exact: true }).click(); await page.getByLabel('Gyldig tildato', { exact: true }).fill('2031-01-04'); await expect(page.getByRole('region', { name: 'Lagringskrav' })).not.toContainText('ufullstendig'); await page.getByLabel('Tittel', { exact: true }).fill('Pending'); await page.getByLabel('Linjer fra kilden (kommaseparert)', { exact: true }).fill('20');
   await page.route('**:8001/notices', async route => { if (route.request().method() !== 'POST') return route.continue(); await route.fetch(); await route.abort(); });
   await page.getByRole('button', { name: 'Lagre avvik', exact: true }).click(); await expect(page.getByRole('button', { name: 'Kontroller avvikslagringen', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await open(page); await expect(region(page).locator('summary')).toHaveCount(1); await region(page).getByRole('button', { name: 'Til avviksvedlikehold', exact: true }).click();
+  await page.getByRole('button', { name: 'Tilbake til ulagret avvik', exact: true }).click();
   await expect(page.getByLabel('Tittel', { exact: true })).toHaveValue('Pending'); await page.getByRole('button', { name: 'Kontroller avvikslagringen', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Avviksstatus', exact: true })).toHaveText('Avviket er lagret.');
 });

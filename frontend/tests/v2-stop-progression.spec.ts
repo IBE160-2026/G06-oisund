@@ -1,4 +1,4 @@
-import { activityPicker } from './private-activity-helpers';
+import type { Page } from '@playwright/test';
 import type { RoadManifest } from '../src/roadLimits';
 import { expect, openedPlan, setup, test } from './private-activity-helpers';
 
@@ -13,6 +13,27 @@ declare global {
 }
 
 setup();
+
+// The day correction now uses a frozen workday reference, independently of the
+// inspection selector. Keep the two repeated stops distinct by occurrence ID.
+async function correction(page: Page, id: string, board: { activity_id: string; end_position: number }, calls: {position:number; name:string; occurrence_id:string}[]) {
+  const keep = {mode: 'keep'};
+  const reference = {
+    ...board, start_position: Math.min(calls[0].position, board.end_position - 1),
+    selected_at: new Date().toISOString(), line_id: 'TRO:Line:1_20', direction: 'inbound', headsign: 'Synthetic',
+    provenance: {provider:'Entur', generation:'test', sha256:'a'.repeat(64), observed_at:new Date().toISOString()},
+    field_decisions: {direction:keep,destination:keep,stops:keep},
+    calls: Array.from({length:board.end_position}, (_, i) => {
+      const item = calls.find(call => call.position === i+1);
+      return {position:i+1, name:item?.name ?? 'Origin', occurrence_id:item?.occurrence_id ?? 'start-'+i,
+        headsign:'Synthetic',quay_id:null,arrival:null,departure:null};
+    }),
+  };
+  await page.route('**/workdays/' + id + '/route-references', route => route.fulfill({json:{workday_id:id,references:[reference]}}));
+  await page.getByText('Korriger tur og stopp', {exact:true}).click();
+  await page.getByLabel('Passasjertur', {exact:true}).selectOption(board.activity_id);
+  return page.locator('.day-stop-choice');
+}
 
 test('stop anchors recover and progress beside road matching and speed on one watch', async ({ page, context }) => {
   await page.clock.install();
@@ -72,12 +93,12 @@ test('stop anchors recover and progress beside road matching and speed on one wa
     retrievedAt: iso(-4_000), checkedAt: iso(-4_000), validUntil: iso(120_000), path: ['approach', 'beyond'],
     packages: [{ id: 'synthetic-road-package', revision: '1', edges: [
       { id: 'approach', from: 'west', to: 'change', shape: [point(18), point(18.0115)],
-        length: (18.0115 - 18) * eastScale, kmh: 50, successors: ['beyond'] },
+        length: (18.0115 - 18) * eastScale, kmh: 50, successors: ['beyond'], confirmedTransitions: ['beyond'] },
       { id: 'beyond', from: 'change', to: 'east', shape: [point(18.0115), point(18.04)],
         length: (18.04 - 18.0115) * eastScale, kmh: 30, successors: [] },
     ] }],
   };
-  await page.route('**/road-reference/' + activityId, route => route.fulfill({ headers: cors, json: { status: 'qualified', manifest: roadManifest } }));
+  await page.route('**/road-areas/pilot', route => route.fulfill({ headers: cors, json: { status: 'qualified', confirmed:2, manifest: {...roadManifest,id:'pilot',profile:'NVDB-AREA-1',path:[],validFrom:roadManifest.retrievedAt} } }));
   page.on('request', request => released.push(request.url() + (request.postData() ?? '')));
   await page.route('**/position-coordinates/**', route => route.fulfill({
     headers: cors, json: { ...scope, activity_id: activityId, route: board, calls, reason: null, source: null },
@@ -120,53 +141,40 @@ test('stop anchors recover and progress beside road matching and speed on one wa
     }
     return route.fulfill({ headers: cors, json: { ...scope, revision: current?.revision ?? 0, anchor: current } });
   });
-  await activityPicker(page).selectOption({ index: 1 });
-  const panel = page.getByRole('region', { name: 'Holdeplassassistanse', exact: true });
-  const options = panel.getByLabel('Holdeplassforekomst');
-  const manual = panel.getByRole('button', { name: 'Sett manuelt holdepunkt' });
-  const start = panel.getByRole('button', { name: 'Start holdeplassassistanse' });
-  const road = page.getByRole('region', { name: 'Fartsgrense', exact: true });
-  const roadStart = road.getByRole('button', { name: 'Start vegmatching' });
-  const roadStop = road.getByRole('button', { name: 'Stopp vegmatching' });
-  const currentLimit = road.locator('dt:text-is("Registrert vegfartsgrense") + dd');
-  const nextLimit = road.locator('dt:text-is("Neste fartsgrense") + dd');
-  const signs = road.getByRole('img');
-  const speed = page.getByLabel('Målt egen fart');
-  const controls = () => page.evaluate(() => {
-    const injected = window.progressionControl;
-    return [injected.active(), injected.watches()];
-  });
-  await expect(panel).toContainText('forekomster 2–7');
-  await expect(start).toBeDisabled();
-  expect(await controls()).toEqual([0, 0]);
+  const panel = await correction(page, plan.id, board, calls);
+  const options = panel.getByLabel('Holdeplass', {exact:true});
+  const manual = panel.getByRole('button', { name: 'Bruk valgt stopp' });
+  const controls = () => page.evaluate(() => [window.progressionControl.active(),window.progressionControl.watches()]);
+  await expect(options.locator('option')).toHaveCount(7);
+  expect(await controls()).toEqual([0,0]);
   await options.selectOption('A-o2');
   await expect(panel).toContainText('Henter lagret holdepunkt');
   await expect(manual).toBeDisabled();
-  await expect(start).toBeDisabled();
   answerFirstRead();
   await expect(panel).toContainText('Lagret holdepunkt er utilgjengelig.');
   await expect(manual).toBeDisabled();
-  await expect(start).toBeDisabled();
-  await expect(panel.getByText('Veiledende holdepunkt')).toHaveCount(0);
   expect(writes).toHaveLength(0);
-  await panel.getByRole('button', { name: 'Hent rutedata og lagret holdepunkt' }).click();
+  const trip = page.getByLabel('Passasjertur', {exact:true});
+  await trip.selectOption('');
+  await trip.selectOption(activityId);
+  await options.selectOption('A-o2');
   await manual.click();
-  await expect.poll(controls).toEqual([0, 0]);
   await expect(panel).toContainText('Lagringen er uavklart');
-  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await page.getByRole('button', { name: 'Åpne valgt aktivitet', exact: true }).click();
-  await expect(panel).toContainText('Et forsøk på å lagre holdepunkt er uavklart.');
-  await expect(panel.getByText('Veiledende holdepunkt')).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Kontroller eller prøv samme holdepunkt igjen' }).click();
+  await expect(trip).toBeDisabled();
+  await expect.poll(controls).toEqual([0,0]);
+  await manual.click();
   await expect(panel).toContainText('Holdepunktet er lagret.');
   expect(writes).toHaveLength(1);
   expect(lookups).toEqual([writes[0].operation_id]);
-  await options.selectOption('A-o2');
-  await start.click();
-  await expect.poll(controls).toEqual([1, 1]);
-  await expect.poll(() => writes.length).toBe(2);
-  await expect(panel).toContainText('Holdepunktet er lagret.');
+  await page.route('**/workdays/*/driving-trip', route => route.fulfill({headers:cors,json:{workday_id:plan.id,trip:{activity_id:activityId,active:true,selection_revision:1}}}));
+  await page.getByLabel('Fysisk buss', {exact:true}).and(page.getByRole('textbox')).fill('1270');
+  await page.getByRole('button',{name:'Lagre fysisk buss',exact:true}).click();
+  await page.getByRole('button',{name:'Start skift',exact:true}).click();
+  await page.getByRole('button',{name:'Bekreft skiftstart',exact:true}).click();
+  const drive = page.getByRole('main',{name:'Kjørevisning'});
+  await expect(drive).toHaveAttribute('data-activity-id',activityId);
+  await expect.poll(controls).toEqual([1,1]);
+  await expect(drive.locator('.focus-stop')).toContainText('Synthetic 2');
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
   async function emitFix(longitude: number, nativeSpeed: number, elapsed = 2_050, watch?: number) {
     await page.clock.fastForward(elapsed);
@@ -179,73 +187,35 @@ test('stop anchors recover and progress beside road matching and speed on one wa
   await emitFix(firstPoint, 15, 4_100);
   await emitFix((firstPoint + secondPoint) / 2, 15);
   await emitFix(secondPoint, 15);
-  const beginSpeed = page.getByRole('button', { name: 'Start fartsmåling', exact: true });
-  await expect(beginSpeed).toBeEnabled();
-  await expect(roadStart).toBeEnabled();
-  await expect(signs).toHaveCount(0);
-  await expect(speed).toHaveText('— km/t');
-  expect(await controls()).toEqual([1, 1]);
-  await beginSpeed.click();
-  await expect(beginSpeed).toHaveCount(0);
-  await roadStart.click();
-  await expect(roadStop).toBeEnabled();
-  await expect.poll(controls).toEqual([1, 1]);
   let previous = secondPoint;
   for (const longitude of approach) {
     await emitFix((previous + longitude) / 2, 15);
     await emitFix(longitude, 15);
     previous = longitude;
   }
-  await expect(panel.getByText('Veiledende holdepunkt')).toBeVisible();
-  await expect(panel).toContainText('3. Synthetic 3');
-  await expect.poll(() => writes.length).toBe(3);
-  expect(writes[2]).toMatchObject({ occurrence_id: 'A-o3', origin: 'gps' });
-  await expect(panel).toContainText('Holdepunktet er lagret.');
-  await expect(speed).toHaveText('54 km/t');
-  await expect(currentLimit.getByRole('img', { name: '50 km/t' })).toBeVisible();
-  await expect(nextLimit.getByRole('img', { name: '30 km/t' })).toBeVisible();
-  await expect(nextLimit).toContainText('ca. 140 m');
-  expect(await controls()).toEqual([1, 1]);
-
-  await roadStop.click();
-  await expect(signs).toHaveCount(0);
-  for (const longitude of [18.009, 18.010, 18.011, 18.0125, 18.014, 18.0152, 18.016]) {
-    await emitFix(longitude, 12.5);
-  }
-  await expect.poll(() => writes.length).toBe(4);
-  expect(writes[3]).toMatchObject({ occurrence_id: 'A-o4', origin: 'gps' });
-  await expect(panel).toContainText('4. Synthetic 4');
-  await expect(panel).toContainText('Holdepunktet er lagret.');
-  await expect(speed).toHaveText('45 km/t');
-  await expect(signs).toHaveCount(0);
-  expect(await controls()).toEqual([1, 1]);
-
-  await page.clock.fastForward(10_020);
-  await expect.poll(controls).toEqual([0, 1]);
-  await expect(speed).toHaveText('— km/t');
-  await expect(panel.getByText('Tidligere holdepunkt', { exact: true })).toBeVisible();
-  await page.evaluate(() => window.progressionControl.fix(18.030, 0));
-  await expect(panel.getByRole('button', { name: 'Gjenoppta holdeplassassistanse' })).toBeDisabled();
-  await options.selectOption('A-o6');
-  await panel.getByRole('button', { name: 'Gjenoppta holdeplassassistanse' }).click();
-  await expect.poll(controls).toEqual([1, 2]);
-  await expect.poll(() => writes.map(value => value.occurrence_id)).toEqual(['A-o2', 'A-o2', 'A-o3', 'A-o4', 'A-o6']);
-  await expect(roadStart).toBeEnabled();
-  await expect(speed).toHaveText('— km/t');
-  const resumeSpeed = page.getByRole('button', { name: 'Gjenoppta fartsmåling', exact: true });
-  await resumeSpeed.click();
-  await expect(resumeSpeed).toHaveCount(0);
-  await emitFix(18.030, 15, 2_050, 0);
-  await emitFix(18.0304, 15, 2_050, 0);
-  await expect(speed).toHaveText('— km/t');
-  expect(writes).toHaveLength(5);
-  await emitFix(18.030, 10);
-  await emitFix(18.0304, 10);
-  await expect(speed).toHaveText('36 km/t');
-  await panel.getByRole('button', { name: 'Slå av holdeplassassistanse' }).click();
-  await expect.poll(controls).toEqual([0, 2]);
-  await expect(panel.getByText('Veiledende holdepunkt')).toHaveCount(0);
-  await expect(speed).toHaveText('— km/t');
+  await expect(drive.locator('.focus-stop')).toContainText('Synthetic 3');
+  await expect.poll(() => writes.some(w => w.occurrence_id === 'A-o3' && w.origin === 'gps')).toBe(true);
+  await expect(drive.getByLabel('Egen GPS-fart')).toContainText('54 km/t');
+  await expect(drive.getByLabel('50 km/t',{exact:true})).toBeVisible();
+  await expect(drive.locator('.driving-limit-warning')).toContainText('30 km/t');
+  await expect(drive.locator('.driving-limit-warning')).toContainText('140 m');
+  expect(await controls()).toEqual([1,1]);
+  for(let step=1;step<=13;step++) await emitFix(18.008+0.008*step/13,12.5);
+  await expect(drive.locator('.focus-stop')).toContainText('Synthetic 4');
+  await expect.poll(() => writes.some(w => w.occurrence_id === 'A-o4' && w.origin === 'gps')).toBe(true);
+  await expect(drive.getByLabel('Egen GPS-fart')).toContainText('45 km/t');
+  await page.clock.fastForward(12_000);
+  await expect(drive.getByLabel('Egen GPS-fart')).toHaveCount(0);
+  await expect(drive.locator('.focus-stop')).toContainText('Sist registrert');
+  await drive.getByRole('button',{name:'Til Dagen din'}).click();
+  await expect.poll(controls).toEqual([0,1]);
+  await page.getByRole('button',{name:'Gjenoppta kjøring'}).click();
+  await expect.poll(controls).toEqual([1,2]);
+  await emitFix(18.0304,10,2050,0);
+  await expect(drive.getByLabel('Egen GPS-fart')).toHaveCount(0);
+  await expect(drive.locator('.focus-stop')).toContainText('Synthetic 4');
+  await drive.getByRole('button',{name:'Til Dagen din'}).click();
+  await expect.poll(controls).toEqual([0,2]);
   const rawCoordinates = ['69.012345', '18.0152'];
   expect(released.some(value => rawCoordinates.some(coordinate => value.includes(coordinate)) || /"(?:latitude|longitude)"/.test(value))).toBe(false);
   const browserStorage = await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }));
@@ -302,15 +272,12 @@ test('the official v2 mapping saves an explicit manual stop without starting geo
       workday_id: plan.id, operation_id: command.operation_id, accepted_revision: 1, accepted_at: acceptedAt,
     } });
   });
-  await activityPicker(page).selectOption({ index: 1 });
-  const panel = page.getByRole('region', { name: 'Holdeplassassistanse', exact: true });
-  const manual = panel.getByRole('button', { name: 'Sett manuelt holdepunkt' });
-  const start = panel.getByRole('button', { name: 'Start holdeplassassistanse' });
-  await expect(panel).toContainText('Følg holdeplassene manuelt.');
-  await expect(panel.getByRole('link', { name: 'Entur NSR' })).toHaveAttribute('href', source.source_url);
+  const panel = await correction(page, plan.id, board, [call]);
+  const manual = panel.getByRole('button', { name: 'Bruk valgt stopp' });
+  await expect(manual).toBeDisabled();
   expect(writes).toHaveLength(0);
-  await panel.getByLabel('Holdeplassforekomst').selectOption(call.occurrence_id);
-  await expect(start).toBeDisabled();
+  await panel.getByLabel('Holdeplass', {exact:true}).selectOption(call.occurrence_id);
+  await expect(panel).toContainText('Steinnes snuplass');
   expect(writes).toHaveLength(0);
   await manual.click();
   await expect(panel).toContainText('Holdepunktet er lagret.');
@@ -318,6 +285,6 @@ test('the official v2 mapping saves an explicit manual stop without starting geo
   expect(writes[0]).toMatchObject({
     activity_id: activityId, occurrence_id: call.occurrence_id, coordinate_revision: null, origin: 'manual',
   });
-  await expect(start).toBeDisabled();
+  expect(writes[0].driving).toBe(true);
   expect(await page.evaluate(() => (window as any).stopWatches())).toBe(0);
 });

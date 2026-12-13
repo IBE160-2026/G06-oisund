@@ -45,6 +45,7 @@ test('normal private view preserves activity and manual input and recovers a los
     await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click();
     await page.getByRole('button', { name: 'Registrer avvik', exact: true }).click();
     await page.getByLabel('Tittel', { exact: true }).fill('Ulagret manuelt forslag');
+    await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
     const entry = page.getByRole('button', { name: 'Automatiske avvik', exact: true });
     await entry.click();
     const area = page.getByRole('region', { name: 'Automatiske avvik', exact: true });
@@ -71,6 +72,9 @@ test('normal private view preserves activity and manual input and recovers a los
     const original = await (await context.request.get(`${API}/workdays/${plan.id}/selection`)).json();
     expect(original.activity_id).toBe(plan.draft.activities[0].id);
     await area.getByRole('button', { name: 'Tilbake til planen', exact: true }).click();
+    await expect(entry).toBeFocused();
+    await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click();
+    await page.getByRole('button', { name: 'Tilbake til ulagret avvik', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Rediger avvik', exact: true })).toBeFocused();
     await expect(page.getByLabel('Tittel', { exact: true })).toHaveValue('Ulagret manuelt forslag');
     await page.getByRole('region', { name: 'Avviksvedlikehold', exact: true }).getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
@@ -160,7 +164,7 @@ test('source, concurrent review and workday boundary changes require explicit co
     await compare.click();
     await expect(save).toBeEnabled();
 
-    await post(context, `/workdays/${plan.id}/start`, { operation_id: randomUUID(), expected_revision: 0 });
+    await post(context, `/workdays/${plan.id}/start`, { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
     await refresh.click();
     await expect(compare).toBeEnabled();
     await expect(save).toBeDisabled();

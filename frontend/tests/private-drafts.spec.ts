@@ -378,6 +378,8 @@ test('413 keeps fields editable and a corrected draft can be saved', async ({ pa
   await expect(status(page)).toContainText('Utkastet er for stort. Forkort tekst eller fjern aktiviteter');
   await expect(page.getByLabel('Vognløp', { exact: true })).toBeEnabled();
   await expect(page.getByLabel('Vognløp', { exact: true })).toHaveValue('0007');
+  await expect(page.getByLabel('Slutt: forekomst', { exact: true })).toHaveValue(/\+01:00$/);
+  await expect(status(page)).toContainText('Utkastet er for stort.');
   await expect(page.getByRole('button', { name: 'Prøv samme lagringsforsøk igjen' })).toHaveCount(0);
   await page.getByLabel('Vognløp', { exact: true }).fill('corrected');
   await page.unroute('**:8001/drafts');

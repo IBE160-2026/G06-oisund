@@ -23,7 +23,9 @@ export function PrivateTimeInput(props: Props) {
     if (!touched && !selected && !clock) setDate(props.defaultDate ?? '');
   }, [props.defaultDate, touched, clock, selected]);
   useEffect(() => {
-    if (!touched || props.disabled) return;
+    // Unlocking after a failed save must not replay an unchanged time as a new edit.
+    // change() clears the selection whenever the local date or clock actually changes.
+    if (!touched || props.disabled || (selected && state === 'resolved')) return;
     const current = ++generation.current;
     let active = true;
     setOptions([]);

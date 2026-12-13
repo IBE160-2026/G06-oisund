@@ -22,7 +22,7 @@ for (const action of ['Avslutt skift', 'Avbryt skift']) test(`activity keyboard 
   await expect(page.locator('.private-shift-start')).toHaveCount(1);
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await expect(page.getByLabel('Manuell aktivitetsstatus', { exact: true })).toHaveCount(0);
-  const start = button(page, 'Start skift'); await keyboardActivate(page, start);
+  const start = button(page, 'Start skift'); await tabTo(page, start, 'Shift+Tab'); await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Bekreft skiftstart' })).toBeVisible(); expect(counts.start).toBe(0);
   await tabTo(page, button(page, 'Buss ikke tildelt ennå'), 'Tab'); await expect(button(page, 'Buss ikke tildelt ennå')).toBeFocused();
@@ -34,13 +34,13 @@ for (const action of ['Avslutt skift', 'Avbryt skift']) test(`activity keyboard 
   await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.'); await expect(selected(page)).toBeVisible();
   expect(counts).toEqual({ selection: 1, start: 1, outcome: 0, close: 0 });
   const firstStart = (await current(context, plan.id)).lifecycle.started_at;
-  const choice = page.getByLabel('Manuell aktivitetsstatus', { exact: true }); await tabTo(page, choice, 'Shift+Tab');
+  const choice = page.getByLabel('Manuell aktivitetsstatus', { exact: true }); await tabTo(page, choice);
   await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await expect(choice).toHaveValue('completed');
   await expect(button(page, action)).toBeDisabled();
   await page.keyboard.press('Tab'); await expect(button(page, 'Lagre aktivitetsstatus')).toBeFocused(); await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Aktivitetsstatusen er lagret.');
   const before = await current(context, plan.id); expect(before.lifecycle.started_at).toBe(firstStart);
-  const end = button(page, action); await keyboardActivate(page, end);
+  const end = button(page, action); await tabTo(page, end, 'Shift+Tab'); await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: action, exact: true })).toBeFocused(); await expect(selected(page)).toBeHidden();
   const confirm = button(page, action === 'Avslutt skift' ? 'Bekreft avslutning' : 'Bekreft avbrudd'); await expect(confirm).toBeEnabled();
   await page.keyboard.press('Tab'); await expect(page.locator('[aria-label="Bekreft avslutning"] summary')).toBeFocused();
@@ -53,7 +53,8 @@ for (const action of ['Avslutt skift', 'Avbryt skift']) test(`activity keyboard 
   expect(counts).toEqual({ selection: 1, start: 1, outcome: 1, close: 1 });
   const closed = await current(context, plan.id); expect(closed.lifecycle.started_at).toBe(firstStart);
   expect(closed.outcomes.outcomes.map((row: any) => row.outcome)).toEqual(['completed', 'unregistered', 'unregistered', 'unregistered', 'unregistered']);
-  await keyboardActivate(page, button(page, 'Tilbake til dagen')); await keyboardActivate(page, button(page, 'Les aktivitet 2'));
+  await keyboardActivate(page, button(page, 'Tilbake til dagen')); await tabTo(page, activityPicker(page)); await page.keyboard.press('ArrowDown');
+  await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[1].id);
   await expect(selected(page)).toContainText('Skrivebeskyttet konsultasjon');
   await expect(button(page, 'Start skift')).toHaveCount(0); await expect(button(page, 'Lagre aktivitetsstatus')).toHaveCount(0);
   expect(counts).toEqual({ selection: 1, start: 1, outcome: 1, close: 1 });
@@ -94,9 +95,11 @@ test('day bus proposal and unavailable authority cannot be bypassed by activity 
   await button(page, 'Avbryt bussendring').click(); await activityScreen(page);
   await page.route('**:8001/workdays/' + plan.id + '/recap', route => route.fulfill({ status: 503, json: { detail: 'Synthetic unavailable facts' } }));
   await dayScreen(page); await button(page, 'Hent skift og aktivitetsstatus igjen').click();
-  await expect(status(page)).toContainText('kan ikke bekreftes'); await expect(button(page, 'Start skift')).toHaveCount(0);
-  await expect(button(page, 'Avslutt skift')).toBeDisabled();
-  await page.unroute('**:8001/workdays/' + plan.id + '/recap'); await button(page, 'Hent skift og aktivitetsstatus igjen').click();
+  await expect(page.getByRole('status', {name: 'Tilgangsstatus'})).toContainText('Tilgangen kan ikke bekreftes');
+  await expect(button(page, 'Start skift')).toHaveCount(0);
+  await expect(button(page, 'Avslutt skift')).toHaveCount(0);
+  await page.unroute('**:8001/workdays/' + plan.id + '/recap');
+  await expect(button(page, 'Start skift')).toBeEnabled();
   await activityScreen(page); await expect(button(page, 'Start skift')).toBeEnabled();
   expect((await current(context, plan.id)).lifecycle.state).toBe('confirmed');
 });
@@ -115,7 +118,7 @@ test('current terminal refresh during Start review opens authoritative recap wit
 });
 
 async function measure(region: any, control: any) {
-  await expect(control).toBeEnabled(); await control.focus(); await control.page().keyboard.press('Tab'); await control.page().keyboard.press('Shift+Tab'); await expect(control).toBeFocused();
+  await expect(control).toBeEnabled(); await control.focus(); await control.page().keyboard.press('Shift+Tab'); await control.page().keyboard.press('Tab'); await expect(control).toBeFocused();
   const result = await region.evaluate((root: Element) => {
     const l = (s: string) => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).map(c => (c /= 255) <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
     const ratio = (a: string, b: string) => (Math.max(l(a), l(b)) + .05) / (Math.min(l(a), l(b)) + .05);

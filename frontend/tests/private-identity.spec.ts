@@ -143,12 +143,19 @@ test('missed account broadcast cannot refresh the previous workspace with the ne
   const other = await twoLoggedOutWindows(page, context, true);
   await login(page, 0);
   await editor(page); await page.getByLabel('Buss/vogn', { exact: true }).fill('A unsaved editor');
+  // Finish opening preparation before the cookie changes. Returning to it also revalidates identity.
+  await preparation(page);
+  await expect(page.getByRole('button', { name: 'Oppdater listen', exact: true })).toBeEnabled();
   await login(other, 1);
   await editor(other); await other.getByLabel('Tjenestedato', { exact: true }).fill('2031-02-03');
   await editor(other); await other.getByLabel('Buss/vogn', { exact: true }).fill('B private draft');
   await editor(other); await other.getByRole('button', { name: 'Lagre utkast', exact: true }).click();
   await expect(other.getByRole('region', { name: 'Private utkast' }).getByRole('status')).toHaveText('Lagret. Versjon 1.');
-  await preparation(page); await page.getByRole('button', { name: 'Oppdater listen', exact: true }).click();
+  // A background session check can already have cleared A. Trigger refresh if still present.
+  const refresh = page.getByRole('button', { name: 'Oppdater listen', exact: true });
+  await refresh.evaluateAll(buttons => buttons.forEach(button => (button as HTMLButtonElement).click()));
+  await expect(page.getByLabel('Brukernavn', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Private utkast' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Mine utkast' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Åpne 2031-02-03/ })).toHaveCount(0);
   await other.close();

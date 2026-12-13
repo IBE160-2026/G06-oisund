@@ -218,7 +218,10 @@ test('real API stop and start retains uncertain accepted command and recovers on
     await expect(page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true })).toBeVisible();
     await expect(page.getByLabel('Buss/vogn', { exact: true })).toHaveValue('Original proposal'); expect(await beforeUnload(page)).toBe(true);
   } finally { compose('start', '--wait', 'private-api'); }
-  await page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true }).click();
+  // Automatic session recovery may finish while Compose is still checking health.
+  await page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true })
+    .evaluateAll(buttons => buttons.forEach(button => (button as HTMLButtonElement).click()));
+  await expect(page.getByRole('status', { name: 'Tilgangsstatus', exact: true })).toHaveText('Du er logget inn.');
   await expect(page.getByLabel('Buss/vogn', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Buss/vogn', { exact: true })).toHaveValue('Original proposal');
   await retry(page).click(); await expect(status(page)).toHaveText('Lagret. Versjon 1.');
@@ -305,7 +308,10 @@ test('dirty notice survives actual API suspension and same-session restoration b
     await expect(page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true })).toBeEnabled();
     await expect(page.getByLabel('Tittel', { exact: true })).toBeHidden(); expect(await beforeUnload(page)).toBe(true); expect(writes).toBe(0);
   } finally { compose('start', '--wait', 'private-api'); }
-  await page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true }).click();
+  // Automatic session recovery may finish while Compose is still checking health.
+  await page.getByRole('button', { name: 'Kontroller tilgang igjen', exact: true })
+    .evaluateAll(buttons => buttons.forEach(button => (button as HTMLButtonElement).click()));
+  await expect(page.getByRole('status', { name: 'Tilgangsstatus', exact: true })).toHaveText('Du er logget inn.');
   await expect(page.getByLabel('Tittel', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Tittel', { exact: true })).toHaveValue('Retained edited notice during outage');
   await expect(page.getByLabel('Detaljert forklaring', { exact: true })).toHaveValue('First retained line\nSecond retained line');

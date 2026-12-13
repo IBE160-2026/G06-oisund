@@ -186,6 +186,8 @@ test('automatic route shows the pinned direction separately from the raw draft a
     ['/workdays/' + id + '/recap']: recap,
     ['/workdays/' + id + '/lifecycle']: lifecycle,
     ['/workdays/' + id + '/physical-bus']: bus,
+    ['/workdays/' + id + '/selection']: {...record, activity_id: null},
+    ['/workdays/' + id + '/route-references']: {workday_id: id, references: [reference]},
   };
   await page.route('**/*', route => {
     const request = route.request();
@@ -203,6 +205,7 @@ test('automatic route shows the pinned direction separately from the raw draft a
   await expect(page.getByRole('textbox', {name: 'Retning', exact: true})).toHaveValue('inbound');
   await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
   await page.getByRole('button', {name: 'Åpne plan 2026-11-23 · versjon 1'}).click();
+  await page.getByRole('button', {name: /^Vis planlagte aktiviteter/}).click();
   await page.getByText('Bekreftede detaljer og historisk kilde', {exact: true}).click();
   await expect(page.getByText('Inngående', {exact: true})).toBeVisible();
 });

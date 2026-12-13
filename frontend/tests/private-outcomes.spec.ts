@@ -164,11 +164,11 @@ test('numeric bus current expiry preserves deadline and original proposal until 
 async function start(page: any) { await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.'); }
 async function save(page: any, value: string) { await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption(value); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click(); await expect(progressStatus(page)).toHaveText('Aktivitetsstatusen er lagret.'); }
 async function recap(context: any, plan: any) { const response = await context.request.get(API + '/workdays/' + plan.id + '/recap'); expect(response.status()).toBe(200); return response.json(); }
-async function tabTo(page: any, target: any) {
+async function tabTo(page: any, target: any, reverse = false) {
   await expect(target).toBeEnabled();
   for (let i = 0; i < 160; i++) {
     if (await target.evaluate((el: Element) => el === document.activeElement)) { await expect(target).toBeFocused(); return; }
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(reverse ? 'Shift+Tab' : 'Tab');
   }
   throw Error('Control was not reached by keyboard traversal');
 }
@@ -480,14 +480,16 @@ test('all unknown recap preserves literal Oslo offset transition dates and exact
 
 test('keyboard-only outcome save closure cancel confirm and recap navigation traverses real controls', async ({ page, context }) => {
   await openedPlan(page, context);
-  await tabTo(page, page.getByRole('button', { name: 'Start skift', exact: true })); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })).toBeFocused(); await page.keyboard.press('Enter'); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
+  await tabTo(page, page.getByRole('button', { name: 'Start skift', exact: true }), true); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
+  await tabTo(page, page.getByRole('dialog').getByRole('textbox', {name: 'Fysisk buss', exact: true}));
+  await tabTo(page, page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })); await page.keyboard.press('Enter'); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
   await tabTo(page, activityPicker(page)); await page.keyboard.press('ArrowDown'); await expect(selected(page)).toBeVisible();
   const choice = page.getByLabel('Manuell aktivitetsstatus', { exact: true }); await tabTo(page, choice);
   await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await expect(choice).toHaveValue('completed');
   await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true })).toBeFocused(); await page.keyboard.press('Enter'); await expect(progressStatus(page)).toHaveText('Aktivitetsstatusen er lagret.');
-  await tabTo(page, page.getByRole('button', { name: 'Tilbake til dagen', exact: true })); await page.keyboard.press('Enter');
-  const end = page.getByRole('button', { name: 'Avslutt skift', exact: true }); await tabTo(page, end); await page.keyboard.press('Enter');
+  await tabTo(page, page.getByRole('button', { name: 'Skjul planlagte aktiviteter', exact: true }), true); await page.keyboard.press('Enter');
+  await expect(selected(page)).toBeHidden();
+  const end = page.getByRole('button', { name: 'Avslutt skift', exact: true }); await tabTo(page, end, true); await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Avslutt skift', exact: true })).toBeFocused(); await expect(page.getByRole('button', { name: 'Bekreft avslutning', exact: true })).toBeEnabled();
   await page.keyboard.press('Tab'); await expect(page.locator('[aria-label="Bekreft avslutning"] summary')).toBeFocused();
   await page.keyboard.press('Enter'); await expect(page.locator('[data-unregistered-id]')).toHaveCount(4);

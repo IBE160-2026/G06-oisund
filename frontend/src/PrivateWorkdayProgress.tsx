@@ -76,7 +76,10 @@ export function useWorkdayProgress(props: Props) {
   }
   useEffect(() => { alive.current = true; initiallyOpened.current = false; void load(true); const refresh = () => { if (!original.current && !dirty.current) void load(false); }; window.addEventListener('focus', refresh); return () => { alive.current = false; generation.current++; props.lock(false); window.removeEventListener('focus', refresh); }; }, [props.id]);
   useEffect(() => {
-    if (wasSuspended.current && !props.suspended && !original.current && !dirty.current) void load(false);
+    // A rejected close with no readable snapshot has no facts to restore. Keep the
+    // rejection and cancel action visible after session recovery until explicit reload.
+    const awaitingReview = screen === 'close' && !review && !current.current;
+    if (wasSuspended.current && !props.suspended && !original.current && !dirty.current && !awaitingReview) void load(false);
     wasSuspended.current = props.suspended;
   }, [props.suspended]);
   useEffect(() => { title.current?.focus(); }, [screen]);
