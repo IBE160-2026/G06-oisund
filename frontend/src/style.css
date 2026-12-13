@@ -228,3 +228,5 @@ section[aria-label="Brukerinnstillinger"] h2:focus-visible { outline: 3px solid 
   .workday-heading { flex-wrap: wrap; gap: .4rem; }
   .day-weather { flex-basis: 100%; }
 }
+.private-activity-selection select { min-width: 0; max-width: 100%; min-height: 58px; }
+.night .private-view :is(.import-warning, .current-unknown, .day-uncertainty) button:not(:disabled) { border-color: #a0a0a0; }

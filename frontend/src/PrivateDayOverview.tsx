@@ -9,14 +9,15 @@ const interval = (start: string, end: string) => `${osloDateTime(start)} – ${o
 function Duty({ member }: { member: DayMember }) {
   return <p>Vognløp: {known(member.duty)} · Sanntidsverdi: {member.suffix ?? (member.duty?.startsWith('CAR') ? 'Ikke utledet for CAR' : 'Ukjent')}</p>;
 }
-type OverviewProps = { destinations?: ReadonlyMap<string, string | null>; outcomes?: { activity_id: string; outcome: Outcome }[] };
-function Member({ member, content, grouped = false, outcomes, destinations }: { member: DayMember; content: Content; grouped?: boolean } & OverviewProps) {
+type OverviewProps = { readOnly?: boolean; selectedId?: string | null; destinations?: ReadonlyMap<string, string | null>; outcomes?: { activity_id: string; outcome: Outcome }[] };
+function Member({ member, content, grouped = false, readOnly, selectedId, outcomes, destinations }: { member: DayMember; content: Content; grouped?: boolean } & OverviewProps) {
   const a = member.activity;
   const original = originalActivity(content, a.id);
   const corrected = original && Object.entries(original).filter(([field, value]) => !sameFact(field, a[field], value)).map(([field]) => field);
   const unknowns = currentUnknowns({ ...a, type: member.kind });
   const identifiers = [['line', 'Linje'], ['trip', 'Tur'], ['direction', 'Retning']].filter(([field]) => member.kind === 'trip' || field === 'trip' && ['deadhead', 'deadhead_car', 'Tomkjøring med CAR', 'CAR'].includes(member.kind) || !activityFactMissing(a[field]));
-  return <div className="day-member" data-activity-id={a.id}>
+  return <div className="day-member" data-activity-id={a.id} aria-current={selectedId === a.id ? 'true' : undefined}>
+    {selectedId === a.id && <p className="activity-selection-marker">{readOnly ? 'Aktivitet i lesevisning' : 'Manuelt valgt aktivitet'}</p>}
     {outcomes && <p>Registrert aktivitetsstatus: <strong>{outcomeLabels[outcomes.find(item => item.activity_id === a.id)?.outcome ?? 'unregistered']}</strong></p>}
     {grouped && <><p><strong>{dayTypeLabels[member.kind] ?? 'Ukjent aktivitetstype'}</strong></p><p>{interval(a.start!, a.end!)}</p></>}
     {a.raw_code && <p>Kode: {displayFact('raw_code', a.raw_code)}</p>}
@@ -59,6 +60,8 @@ export function PrivateDayOverview({ content, classifications, finalEnd, expires
       ? <li className="day-gap" key={row.id}><strong>Uklassifisert tidsrom</strong><p>{interval(row.start, row.end)}</p><p>Ingen aktivitet er oppgitt for tidsrommet.</p></li>
       : <li className="day-activity" key={row.id} data-day-row={row.id}>
         <h4>{row.label}</h4><p className="day-time">{interval(row.start, row.end)}</p>
+        {row.members.length > 1 && row.members.filter(m => m.activity.id === selection.selectedId).map(m =>
+          <p className="activity-selection-marker" key={m.activity.id}>{selection.readOnly ? 'Aktivitet i lesevisning' : 'Manuelt valgt aktivitet'} i denne pausegruppen: aktivitet {m.index + 1}.</p>)}
         {row.members.length > 1 && selection.outcomes && <p>Registrerte aktivitetsstatuser i pausegruppen: {row.members.map(member => `aktivitet ${member.index + 1}: ${outcomeLabels[selection.outcomes!.find(item => item.activity_id === member.activity.id)?.outcome ?? 'unregistered']}`).join(' · ')}.</p>}
         {row.overlap && <p className="day-uncertainty">Overlapper en tidligere planlagt aktivitet.</p>}
         {issues.filter(issue => row.members.some(member => member.activity.id === issue.activityId)).map((issue, index) => sourceWarning(issue.text, index))}

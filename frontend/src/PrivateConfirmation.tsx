@@ -66,17 +66,17 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
   const [openLists, setOpenLists] = useState<Set<string>>(() => new Set());
   const presentation = useRef({ screen, version: 0 });
   if (presentation.current.screen !== screen) presentation.current = { screen, version: presentation.current.version + 1 };
-  const availabilityRef = useRef({ bus: true, start: true });
+  const availabilityRef = useRef({ bus: true, start: true, activity: true });
   const [planAvailable, setPlanAvailable] = useState(true);
-  const guardAvailability = useCallback((key: 'bus' | 'start', value: boolean) => {
+  const guardAvailability = useCallback((key: 'bus' | 'start' | 'activity', value: boolean) => {
     availabilityRef.current[key] = value; setPlanAvailable(Object.values(availabilityRef.current).every(Boolean));
   }, []);
   const busAvailability = useCallback((value: boolean) => guardAvailability('bus', value), [guardAvailability]);
   const startAvailability = useCallback((value: boolean) => guardAvailability('start', value), [guardAvailability]);
-  const lockRef = useRef({ bus: false, selection: false, start: false, outcome: false, notice: false });
+  const lockRef = useRef({ bus: false, activity: false, selection: false, start: false, outcome: false, notice: false });
   const [busLocked, setBusLocked] = useState(false);
   const busLockedRef = useRef(false);
-  const guardChild = useCallback((key: 'bus' | 'selection' | 'start' | 'outcome' | 'notice', value: boolean) => {
+  const guardChild = useCallback((key: 'bus' | 'activity' | 'selection' | 'start' | 'outcome' | 'notice', value: boolean) => {
     lockRef.current[key] = value;
     const locked = Object.values(lockRef.current).some(Boolean);
     busLockedRef.current = locked;
@@ -84,6 +84,8 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     setBusLocked(locked);
   }, []);
   const guardBus = useCallback((value: boolean) => guardChild('bus', value), [guardChild]);
+  const activityAvailability = useCallback((value: boolean) => guardAvailability('activity', value), [guardAvailability]);
+  const guardActivity = useCallback((value: boolean) => guardChild('activity', value), [guardChild]);
   const guardSelection = useCallback((value: boolean) => guardChild('selection', value), [guardChild]);
   const guardStart = useCallback((value: boolean) => guardChild('start', value), [guardChild]);
   const guardOutcome = useCallback((value: boolean) => guardChild('outcome', value), [guardChild]);
@@ -156,7 +158,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     return () => { active = false; window.clearTimeout(timer); };
   }, [suspended, workspaceVisible, screen, plan, resumePending, resumeRetry]);
   const selected = saved ? saved.id + ':' + saved.revision : '';
-  useEffect(() => { availabilityRef.current = { bus: true, start: true }; setPlanAvailable(true); }, [plan?.id, planOpen]);
+  useEffect(() => { availabilityRef.current = { bus: true, start: true, activity: true }; setPlanAvailable(true); }, [plan?.id, planOpen]);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => { lock(!!pending || !!deleting || busLocked); return () => lock(false); }, [pending, deleting, busLocked]);
   useEffect(() => { settingsBlocked(busy || !!review && (acks.length > 0 || Object.values(classes).some(Boolean) || routeAcknowledged)); return () => settingsBlocked(false); }, [busy, !!review, acks, classes, routeAcknowledged]);
@@ -204,7 +206,8 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     if (error?.status === 401) { expired(); return; }
     setMessage(error?.status === 409 ? 'Utkastet er endret eller har allerede en plan. Last inn utkastet eller oppdater planlisten.' : [404, 410].includes(error?.status) ? 'Tilgangen ble avvist eller fristen er utløpt.' : error?.status === 429 ? 'For mange uavklarte gjennomganger. Vent til de utløper.' : 'Tjenesten kunne ikke bekrefte svaret. Prøv igjen.');
   }
-  async function list(more = false, afterConfirmation = false) {
+  const justDeleted = useRef(false);
+  async function list(more = false, afterConfirmation = false, preserveDeletion = false) {
     const generation = reading.current;
     setBusy(true);
     try {
@@ -214,11 +217,15 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
         || !value.workdays.every((v: any) => v && uuid(v.id) && uuid(v.source_draft_id) && Number.isInteger(v.source_revision) && v.source_revision > 0 && live(v.expires_at) && (v.service_date === null || /^\d{4}-\d{2}-\d{2}$/.test(v.service_date)))) throw Error();
       const combined = more ? [...items, ...value.workdays] : value.workdays;
       if (new Set(combined.map((v: Summary) => v.id)).size !== combined.length) throw Error();
-      setItems(combined); setListLoaded(true); setCursor(value.next_cursor); setMessage(afterConfirmation ? 'Planen er bekreftet. Planlisten er oppdatert.' : 'Planlisten er oppdatert.');
+      setItems(combined); setListLoaded(true); setCursor(value.next_cursor);
+      if (!preserveDeletion) setMessage(afterConfirmation ? 'Planen er bekreftet. Planlisten er oppdatert.' : 'Planlisten er oppdatert.');
     } catch (error: any) { if (alive.current && generation === reading.current && !deletionRef.current) { if (afterConfirmation && error?.status !== 401) setMessage('Planen er bekreftet. Planlisten kunne ikke oppdateres. Prøv Oppdater planlisten.'); else failure(error); } }
     finally { if (alive.current && generation === reading.current) setBusy(false); }
   }
-  useEffect(() => { if (screen === 'upload' || screen === 'history') void list(); }, [screen]);
+  useEffect(() => {
+    if (screen === 'upload' || screen === 'history') void list(false, false, justDeleted.current);
+    justDeleted.current = false;
+  }, [screen]);
   useEffect(() => {
     if (screen === 'history' && workspaceVisible && !suspended) void notices.load();
   }, [screen, workspaceVisible, suspended]);
@@ -344,6 +351,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
       if (!lookup && canonical(await request('/workday-deletions/' + operation.body.operation_id)) !== canonical(value)) throw Error();
       if (!alive.current || deletionRef.current !== operation || !live(operation.expires_at)) return;
       reading.current++; epoch.current++; deletionRef.current = null; setDeleting(null); setPlan(null); setReview(null); setPending(null); setItems(current => current.filter(item => item.id !== operation.id)); showPreparation();
+      justDeleted.current = true;
       setMessage('Den bekreftede planen er slettet. Kildeutkastet beholdes. Et utkast som allerede er brukt til bekreftelse krever et nytt, separat utkast for en ny plan.'); title.current?.focus();
     } catch (error: any) {
       if (!alive.current || deletionRef.current !== operation) return;
@@ -424,7 +432,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     </div>
     <div hidden={screen === 'plan' && noticeReaderOpen}><NoticeScreens visible={screen !== 'plan' || !noticeReaderOpen} notices={notices} serviceDate={plan?.draft.service_date ?? null} back={() => notices.navigate('day')} /></div>
 
-    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={(screen !== 'plan' && !(screen === 'history' && items.some(item => item.id === plan.id && historical(item)))) || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} drivingOffline={drivingOffline} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); if (screen !== 'history') showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
+    {plan && <PrivateWorkdayView guardActivity={guardActivity} activityAvailability={activityAvailability} restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={(screen !== 'plan' && !(screen === 'history' && items.some(item => item.id === plan.id && historical(item)))) || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} drivingOffline={drivingOffline} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); if (screen !== 'history') showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
     {plan && screen === 'plan' && busLocked && <button disabled={busy || suspended || !!deleting || !!pending} onClick={() => void abandonMissingPlan()}>Oppgi uavklart forsøk og lukk planen</button>}
     <div hidden={screen !== 'plan'}>{deleting && <div className="controls"><button disabled={busy || suspended} onClick={() => void remove()}>Prøv samme sletting igjen</button><button disabled={busy || suspended} onClick={() => void remove(true)}>Kontroller slettingen</button></div>}</div>
     <div hidden={(screen !== 'upload' && screen !== 'history' && (screen !== 'plan' || !!plan)) || notices.screen !== 'day'}>

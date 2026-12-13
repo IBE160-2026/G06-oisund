@@ -12,6 +12,7 @@ import httpx
 import psycopg
 from psycopg.types.json import Jsonb
 
+from . import auth
 from .automatic_notice_source import MAX_XML_BYTES, PAGE_SIZE, SourceError, instant, parse_page, source_revision
 from .private_storage import database
 
@@ -32,11 +33,18 @@ LOG = logging.getLogger('private.automatic_notices')
 
 
 def enabled():
-    return (os.getenv('V2_NOTICE_REFRESH') == 'on'
-            and os.getenv('APP_MODE') == 'private-local'
-            and os.getenv('PRIVATE_TEST_PROJECT') == 'disabled'
-            and os.getenv('PRIVATE_ORIGIN') == 'http://127.0.0.1:19661'
-            and os.getenv('PRIVATE_LOOPBACK_DEVELOPMENT') == '1')
+    if (os.getenv('V2_NOTICE_REFRESH') != 'on'
+            or os.getenv('APP_MODE') != 'private-local'
+            or os.getenv('PRIVATE_TEST_PROJECT') != 'disabled'
+            or os.getenv('PRIVATE_LOOPBACK_DEVELOPMENT') != '1'):
+        return False
+    # Owner mode can use a separate port. Keep the canonical IPv4 loopback
+    # requirement and fail closed for malformed or non-local configuration.
+    try:
+        origin = auth.configuration()
+    except (RuntimeError, ValueError):
+        return False
+    return origin.startswith('http://127.0.0.1:') and not origin.endswith(':0')
 
 
 def backoff(value):

@@ -170,3 +170,24 @@ def test_reject_unsafe_or_unqualified_pages(payload, headers, code):
     with pytest.raises(SourceError) as error:
         parse_page(payload, headers, REQUESTOR)
     assert error.value.code == code
+
+@pytest.mark.parametrize('port', [19661, 19711])
+def test_refresh_only_in_explicit_local_owner_mode(monkeypatch, port):
+    from app.automatic_notice_ingestion import enabled
+
+    owner = dict(V2_NOTICE_REFRESH='on', APP_MODE='private-local',
+                 PRIVATE_TEST_PROJECT='disabled', PRIVATE_LOOPBACK_DEVELOPMENT='1',
+                 PRIVATE_ORIGIN=f'http://127.0.0.1:{port}')
+    monkeypatch.delenv('PRIVATE_HTTPS_DEPLOYMENT', raising=False)
+    for name, value in owner.items():
+        monkeypatch.setenv(name, value)
+    assert enabled()
+    for name, value in [('V2_NOTICE_REFRESH', 'off'), ('APP_MODE', 'fictional-assessment'),
+                        ('PRIVATE_TEST_PROJECT', 'ibe160-private-tests'),
+                        ('PRIVATE_LOOPBACK_DEVELOPMENT', '0'), ('PRIVATE_HTTPS_DEPLOYMENT', '1'),
+                        ('PRIVATE_ORIGIN', 'http://127.0.0.1:99999'),
+                        ('PRIVATE_ORIGIN', 'http://127.0.0.1:19711/'),
+                        ('PRIVATE_ORIGIN', 'http://example.org:19711')]:
+        with monkeypatch.context() as changed:
+            changed.setenv(name, value)
+            assert not enabled()

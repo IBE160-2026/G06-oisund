@@ -82,7 +82,7 @@ export function PrivateAccess() {
     setSuspended(value);
     setDrivingOffline(value && connectionFailed && !!activeSession.current);
   }
-  function acceptSession(value: Session) { activeSession.current = value; setSession(previous => sameSession(previous, value) ? previous : value); }
+  function acceptSession(value: Session) { setUsername(''); setPassword(''); activeSession.current = value; setSession(previous => sameSession(previous, value) ? previous : value); }
   function cancelRetry() { window.clearTimeout(retryTimer.current); retryTimer.current = undefined; }
   function resetRetry() { cancelRetry(); retryCount.current = 0; retryTarget.current = undefined; }
   function retryAccess(path?: string, connectionFailed = false) {
@@ -383,7 +383,13 @@ export function PrivateAccess() {
     } catch (error: any) {
       if (current === generation.current) {
         if ([401, 403].includes(error?.status)) {
-          clear('Logg inn for å åpne privat arbeidsrom.'); suspend(false); setBusy(false); setFocusLogin(true);
+          // A signed-out tab returning to the same form still has no session.
+          // Never persist its input, and always clear it on loss of actual access.
+          const prompt = 'Logg inn for å åpne privat arbeidsrom.';
+          if (!activeSession.current && error.status === 401 && !lockKnown.current && !recoveryOpen.current) {
+            resetRetry(); setMessage(prompt);
+          } else clear(prompt);
+          suspend(false); setBusy(false); setFocusLogin(true);
         } else retryAccess(undefined, privateConnectionFailed(error));
       }
     } finally { if (current === generation.current) setBusy(false); }
