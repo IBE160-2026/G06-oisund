@@ -177,3 +177,5 @@ Manuell 12.1-sjekkliste A–F er bestått27.10.2026 på Jonas_desktop, Brave pri
 - [ ] 2026-12-10 [Kjørevisning ved nettbrudd](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Totalt nettbrudd skjuler tur, stopp og avvik mens tilgang kontrolleres. Avklar forventet visning og prøv den på installert feltapp. Fullfør 413-prøven med fysisk GPS, skilting og en relevant aktiv SIRI-SX-melding når tilgjengelig.
 
 - [ ] 2026-12-11 [Lenovo-prøve av trafikkavvik](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Den fysiske enheten må låses opp for å fullføre prøven av begge avvik på 413. Simulert mobil- og nettbrettvisning er kontrollert.
+
+- [ ] 2026-12-13 [Periodeoversikt i liggende Pixel-visning](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Ved 986 × 362 må aktivitetslista rulles ca. 27 CSS-piksler for å se hele nederste rad i alle tre periodene. Tilpass visningen og gjenta Pixel-prøven.

@@ -222,3 +222,24 @@ Verifiser aktivitetsoversikten før, mellom og etter ruteturene. Behold separate
 ### Åpne punkter
 
 Ingen innenfor denne verifiseringen.
+
+## 2026-12-13 kl. 21:04 — Jonas Øisund
+
+### Oppgave
+
+Gjenta fullskiftprøven på USB-tilkoblet Pixel 10 Pro XL.
+
+### Plan
+
+- Bruk lokal kandidat `ca33f8d` med isolert API, PostgreSQL og et 413-basert testskift med to ruteturer.
+- Mål alle tre oversiktene stående og liggende, og kontroller aktivitetsstatus og skiftkvittering.
+
+### Resultat
+
+Bygg `main-DZK_rEGW.js` bestod funksjonsprøven på Pixel i Brave. «Klar på første stopp» fungerte for begge ruteturene, og fem etapper ble lagret som fullført. Etter siste tur viste oversikten returtomkjøring og avslutning. Alle åtte aktiviteter var tilgjengelige enkeltvis i Dagen din og planleggingen. Avslutningskvitteringen ble vist.
+
+Stående ved 443 × 792 fikk begge aktivitetsradene plass i alle periodene. Liggende ved 986 × 362 måtte hver aktivitetsliste rulles om lag 27 CSS-piksler for å se hele nederste rad. Klar-knappen var synlig og kunne brukes. Skjermbilder og målinger ligger i `tmp/shift-periods-pixel-20261213/`.
+
+### Åpne punkter
+
+- Tilpass periodeoversiktene for lav liggende mobilvisning og gjenta Pixel-prøven.
