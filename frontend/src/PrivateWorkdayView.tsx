@@ -21,7 +21,7 @@ import { activityChoiceLabel } from './activityChoiceLabel';
 type Props = {
   plan: Plan; hidden: boolean; restored: boolean; activitiesOpen: boolean; toggleActivities: () => void;
   request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>;
-  busy: boolean; suspended: boolean; expired: () => void; planAvailable: boolean; busLocked: boolean;
+  busy: boolean; suspended: boolean; drivingOffline: boolean; expired: () => void; planAvailable: boolean; busLocked: boolean;
   guardBus: (value: boolean) => void; guardSelection: (value: boolean) => void; guardStart: (value: boolean) => void; guardOutcome: (value: boolean) => void;
   notices: NoticeController; readerChanged: (value: boolean) => void;
   busAvailability: (value: boolean) => void; startAvailability: (value: boolean) => void;
@@ -53,7 +53,7 @@ export function PrivateWorkdayView(props: Props) {
 
   const lockProgress = useCallback((value: boolean) => { setProgressLocked(value); props.guardOutcome(value); }, [props.guardOutcome]);
 
-  const progress = useWorkdayProgress({ id: plan.id, content: plan.draft, expiresAt: plan.expires_at, validPlan: props.validPlan, request: props.request, mutation: props.mutation, expired: props.expired, suspended: props.suspended, lock: lockProgress, shorten: props.shorten });
+  const progress = useWorkdayProgress({ id: plan.id, content: plan.draft, expiresAt: plan.expires_at, validPlan: props.validPlan, request: props.request, mutation: props.mutation, expired: props.expired, suspended: props.suspended, driving, lock: lockProgress, shorten: props.shorten });
   const loadProgress = useRef(progress.load);
   loadProgress.current = progress.load;
   useEffect(() => { if (startReview && progress.terminal) { setStartReview(false); progress.setScreen('recap'); } }, [startReview, progress.terminal]);
@@ -82,7 +82,7 @@ export function PrivateWorkdayView(props: Props) {
     }).catch(() => {});
     return () => { current = false; };
   }, [plan.id, readingActivities, lifecycle?.state]);
-  const driveMounted = driving && busKnown && visible && !props.hidden && !props.suspended && lifecycle?.state === 'active';
+  const driveMounted = driving && busKnown && visible && !props.hidden && (!props.suspended || props.drivingOffline) && lifecycle?.state === 'active';
   async function setPointer(workdayId: string | null) {
     const { request, mutation } = navigation.current;
     const pointer = readDrivingResume(await request('/driving-resume'));
@@ -174,7 +174,7 @@ export function PrivateWorkdayView(props: Props) {
   const destinations = new Map(routes.references.map(reference => [reference.activity_id, referenceDestination(reference)]));
   const busForm = <PrivateBus id={plan.id} expiresAt={plan.expires_at} request={request} mutation={mutation} readOnly={progress.terminal} suspended={props.suspended} expired={props.expired} lock={props.guardBus} availability={props.busAvailability} factsAvailable={visible} afterSave={readyToStart} shorten={props.shorten} />;
   return <section hidden={props.hidden} aria-label="Bekreftet plan">
-    {driveMounted && lifecycle && <PrivateDriving visible={driving} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
+    {driveMounted && lifecycle && <PrivateDriving visible={driving} connectionUnavailable={props.drivingOffline} plan={plan} lifecycle={lifecycle} request={request} mutation={props.mutation}
       expired={props.expired} anchorContinuity={anchorContinuity} correction={correction}
       fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
       closed={backToDay} unavailable={backToDay} back={backToDay} />}

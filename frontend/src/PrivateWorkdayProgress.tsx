@@ -6,6 +6,7 @@ import { osloDateTime } from './dayOverview';
 import { activityChoiceLabel } from './activityChoiceLabel';
 import type { Plan } from './PrivateConfirmation';
 import { busError, normalizeBus } from './busValue';
+import { privateConnectionFailed } from './privateTransport';
 
 export const outcomeLabels = { unregistered: 'Ikke registrert', completed: 'Fullført manuelt', skipped: 'Hoppet over', interrupted: 'Avbrutt' };
 export type Outcome = keyof typeof outcomeLabels;
@@ -13,7 +14,7 @@ export type Lifecycle = { workday_id: string; state: 'confirmed' | 'active' | 'e
 type Snapshot = { plan: Plan; lifecycle: Lifecycle; outcomes: { workday_id: string; revision: number; expires_at: string; outcomes: { activity_id: string; outcome: Outcome }[] }; bus: { workday_id: string; revision: number; physical_bus: string | null; expires_at: string } };
 type Command = { kind: 'outcome'; body: { operation_id: string; expected_revision: number; expected_lifecycle_revision: number; activity_id: string; outcome: Outcome } }
   | { kind: 'close'; body: { operation_id: string; expected_revision: number; expected_outcome_revision: number; action: 'ended' | 'aborted' } };
-type Props = { id: string; content: Content; expiresAt: string; validPlan: (v: any) => boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (v: boolean) => void; shorten: (v: string) => void };
+type Props = { id: string; content: Content; expiresAt: string; validPlan: (v: any) => boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; driving: boolean; lock: (v: boolean) => void; shorten: (v: string) => void };
 const keys = (v: any, names: string) => v && Object.keys(v).sort().join() === names;
 const stamp = (v: any) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function validLifecycle(v: any): v is Lifecycle {
@@ -31,6 +32,8 @@ export function useWorkdayProgress(props: Props) {
   const alive = useRef(true), sending = useRef(false), current = useRef<Snapshot | null>(null), original = useRef<Command | null>(null), dirty = useRef(false), generation = useRef(0), navigation = useRef(0);
   const title = useRef<HTMLHeadingElement>(null), returnTo = useRef<HTMLElement | null>(null), initiallyOpened = useRef(false);
   const wasSuspended = useRef(props.suspended);
+  const access = useRef({suspended: props.suspended, driving: props.driving});
+  access.current = {suspended: props.suspended, driving: props.driving};
   const terminal = !!snapshot && ['ended', 'aborted'].includes(snapshot.lifecycle.state);
   function valid(v: any): v is Snapshot {
     if (!keys(v, 'bus,lifecycle,outcomes,plan') || !props.validPlan(v.plan) || v.plan.id !== props.id || JSON.stringify(v.plan.draft) !== JSON.stringify(props.content) || !validLifecycle(v.lifecycle)) return false;
@@ -53,10 +56,22 @@ export function useWorkdayProgress(props: Props) {
     return value as Snapshot;
   }
   async function load(openTerminal = false) {
-    if (sending.current || props.suspended) return;
+    if (sending.current || access.current.suspended) return;
     const version = ++generation.current, destination = navigation.current; setBusy(true);
     try { const value = await fetchCurrent(version); if (alive.current && version === generation.current) { setMessage(original.current ? 'Forsøket er fortsatt uavklart. Kontroller eller prøv samme forsøk.' : 'Lagret skift og aktivitetsstatus er hentet.'); if ((openTerminal || !initiallyOpened.current) && destination === navigation.current && ['ended', 'aborted'].includes(value.lifecycle.state)) navigate('recap'); initiallyOpened.current = true; } }
-    catch (error: any) { if (alive.current && version === generation.current) { if (error?.status === 401) props.expired(); else { setSnapshot(null); current.current = null; setMessage('Skift og aktivitetsstatus kan ikke bekreftes. Hent lagret status igjen.'); } } }
+    catch (error: any) {
+      if (alive.current && version === generation.current) {
+        if (error?.status === 401) props.expired();
+        else {
+          if (!(access.current.driving && (privateConnectionFailed(error)
+            || access.current.suspended && error?.status == null))) {
+            setSnapshot(null);
+            current.current = null;
+          }
+          setMessage('Skift og aktivitetsstatus kan ikke bekreftes. Hent lagret status igjen.');
+        }
+      }
+    }
     finally { if (alive.current && version === generation.current) setBusy(false); }
   }
   useEffect(() => { alive.current = true; initiallyOpened.current = false; void load(true); const refresh = () => { if (!original.current && !dirty.current) void load(false); }; window.addEventListener('focus', refresh); return () => { alive.current = false; generation.current++; props.lock(false); window.removeEventListener('focus', refresh); }; }, [props.id]);

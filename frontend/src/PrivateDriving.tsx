@@ -21,7 +21,7 @@ import './driving.css';
 type Activity = Content['activities'][number];
 type Request = (path: string) => Promise<any>;
 type Mutation = (path: string, body: object) => Promise<any>;
-type Props = { visible: boolean; plan: Plan; lifecycle: Lifecycle; request: Request; mutation: Mutation; expired: () => void;
+type Props = { visible: boolean; connectionUnavailable: boolean; plan: Plan; lifecycle: Lifecycle; request: Request; mutation: Mutation; expired: () => void;
   back: () => void; fullscreen: () => void; restoreFullscreen: boolean; closed: () => void; unavailable: () => void;
   anchorContinuity: PositionAnchorContinuity; correction?: SavedStopAnchor; };
 type Notice = {id: string; title: string; scope: 'stops' | 'section' | 'area' | 'line' | 'network' | 'uncertain';
@@ -321,7 +321,7 @@ export function PrivateDriving(props: Props) {
   const readyAtDeparture = !passenger && next?.id === nextLeg?.id && upcoming?.status === 'compatible';
   const reloadSelection = () => { authoritative.current++; setRetrySelection(value => value + 1); };
   const openNext = nextLeg && <button type="button" className="ready-button"
-    disabled={selectionError || finishPending || selecting}
+    disabled={props.connectionUnavailable || selectionError || finishPending || selecting}
     onClick={() => void (activity ? finishTrip(false, nextLeg.id) : activate(nextLeg.id))}>
     {activity ? 'Fullfør og åpne neste kjøring' : 'Åpne tur'}
   </button>;
@@ -331,7 +331,7 @@ export function PrivateDriving(props: Props) {
     {overview.nextDuty && <p>Vognløp {overview.nextDuty}</p>}
     {readyAtDeparture ? <PrivateDrivingAnchor key={next.id} firstOnly authority={{workdayId: plan.id, activityId: next.id,
       expiresAt: plan.expires_at, request, mutation: props.mutation}} continuity={props.anchorContinuity}
-      disabled={selectionError || finishPending || selecting} lock={setReadyPending}
+      disabled={props.connectionUnavailable || selectionError || finishPending || selecting} lock={setReadyPending}
       finishDeadhead={selection?.active ? {activity_id: selection.activity_id, selection_revision: selection.selection_revision} : undefined}
       saved={reloadSelection} reloadSelection={reloadSelection} fallback={!activity && openNext}/>
       : null}
@@ -383,13 +383,13 @@ export function PrivateDriving(props: Props) {
               <NoticeStrip items={entries.filter(item => !item.positions.length)}/>
             </div>
           </div>}
-      <footer className="driving-footer"><div>{atTerminus && <strong>{view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd'}</strong>}{region && (atTerminus ? <span>{region}</span> : <strong>{region}</strong>)}{offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
+      <footer className="driving-footer"><div>{atTerminus && <strong>{view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd'}</strong>}{region && (atTerminus ? <span>{region}</span> : <strong>{region}</strong>)}{props.connectionUnavailable ? <span role="status">Ingen forbindelse. Trafikkavvik kan være utdaterte.</span> : offline && <span>Trafikkavvik kan være utdaterte</span>}</div>
         <DrivingDeviceStatus/>
         {finishError && <span role="status">Avslutningen er uavklart. Hent turstatus eller prøv igjen.</span>}
         <div className="driving-footer-actions">
           <DrivingFullscreenButton enter={props.fullscreen} restore={props.restoreFullscreen}/>
-          {activity && <button type="button" disabled={finishPending || selecting || readyPending} onClick={() => void finishTrip()}>Avslutt tur</button>}
-          {closingAllowed && <button type="button" disabled={finishPending || selecting} onClick={() => void finishTrip(true)}>Avslutt siste tur og lukk skiftet</button>}
+          {activity && <button type="button" disabled={props.connectionUnavailable || finishPending || selecting || readyPending} onClick={() => void finishTrip()}>Avslutt tur</button>}
+          {closingAllowed && <button type="button" disabled={props.connectionUnavailable || finishPending || selecting} onClick={() => void finishTrip(true)}>Avslutt siste tur og lukk skiftet</button>}
           <button type="button" onClick={back}>Til Dagen din</button>
         </div>
       </footer>

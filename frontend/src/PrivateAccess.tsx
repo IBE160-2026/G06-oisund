@@ -5,6 +5,7 @@ import { privateNow, observePrivateTime } from './privateClock';
 import { useEffect, useRef, useState } from 'react';
 import { PrivateDrafts } from './PrivateDrafts';
 import { readPdfBytes, waitForPdfAccess } from './pdfUpload';
+import { privateConnectionFailed } from './privateTransport';
 
 const apiEnvironment = (import.meta as ImportMeta & { env: Record<string, string | undefined> }).env;
 const configuredApi = apiEnvironment.VITE_PRIVATE_API_BASE;
@@ -69,20 +70,25 @@ export function PrivateAccess() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const activeSession = useRef<Session | null>(null);
   const accessSuspended = useRef(false);
+  const [drivingOffline, setDrivingOffline] = useState(false);
   const restoring = useRef<{ generation: number; attempt: Promise<void> } | null>(null);
   const retryTimer = useRef<number | undefined>(undefined);
   const retryCount = useRef(0);
   const retryTarget = useRef<string | undefined>(undefined);
 
   function recoveryScreen(value: boolean) { recoveryOpen.current = value; setRecovery(value); }
-  function suspend(value: boolean) { accessSuspended.current = value; setSuspended(value); }
+  function suspend(value: boolean, connectionFailed = false) {
+    accessSuspended.current = value;
+    setSuspended(value);
+    setDrivingOffline(value && connectionFailed && !!activeSession.current);
+  }
   function acceptSession(value: Session) { activeSession.current = value; setSession(previous => sameSession(previous, value) ? previous : value); }
   function cancelRetry() { window.clearTimeout(retryTimer.current); retryTimer.current = undefined; }
   function resetRetry() { cancelRetry(); retryCount.current = 0; retryTarget.current = undefined; }
-  function retryAccess(path?: string) {
+  function retryAccess(path?: string, connectionFailed = false) {
     if (pending() || lockKnown.current || document.visibilityState !== 'visible') return;
     retryTarget.current ??= path;
-    suspend(true);
+    suspend(true, connectionFailed);
     if (retryTimer.current !== undefined) return;
     const delay = ACCESS_RETRY_DELAYS[retryCount.current];
     if (delay === undefined) {
@@ -113,7 +119,7 @@ export function PrivateAccess() {
       } catch (error: any) {
         check();
         if (error?.status === 403) throw Object.assign(Error('Tilgangen er avvist.'), { status: 401 });
-        if (error?.status !== 401) retryAccess();
+        if (error?.status !== 401) retryAccess(undefined, privateConnectionFailed(error));
         throw error;
       }
       check();
@@ -136,7 +142,7 @@ export function PrivateAccess() {
         check();
         const value = await action(check).catch(error => {
           check();
-          if (drivingRead && (error?.status >= 500 || error instanceof TypeError || error?.name === 'TimeoutError')) retryAccess(drivingRead);
+          if (drivingRead && privateConnectionFailed(error)) retryAccess(drivingRead, true);
           throw error;
         });
         await locked(validate);
@@ -219,6 +225,7 @@ export function PrivateAccess() {
   }
   function clear(text: string) {
     resetRetry();
+    setDrivingOffline(false);
     generation.current++; recoveryScreen(false); setSettings(false); activeSession.current = null; setSession(null); setPassword(''); setUsername(''); setMessage(text);
   }
   async function logout() {
@@ -377,7 +384,7 @@ export function PrivateAccess() {
       if (current === generation.current) {
         if ([401, 403].includes(error?.status)) {
           clear('Logg inn for å åpne privat arbeidsrom.'); suspend(false); setBusy(false); setFocusLogin(true);
-        } else retryAccess();
+        } else retryAccess(undefined, privateConnectionFailed(error));
       }
     } finally { if (current === generation.current) setBusy(false); }
   }
@@ -422,6 +429,7 @@ export function PrivateAccess() {
       if (passwordOutcome.current) { clear('Kontrollerer passordendringen …'); }
     }
     function show() { void restore(true); }
+    function offline() { if (activeSession.current) retryAccess(undefined, true); }
     function online() { if (accessSuspended.current && !pending() && !lockKnown.current) void restore(true); }
     function visibility() {
       if (document.visibilityState === 'hidden') hide();
@@ -430,11 +438,12 @@ export function PrivateAccess() {
     window.addEventListener('pagehide', hide);
     window.addEventListener('pageshow', show);
     window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
     document.addEventListener('visibilitychange', visibility);
     const monitor = window.setInterval(() => {
       if (pending() && !lockKnown.current) { lockKnown.current = true; setLocked(true); clear('Utlogging er ikke bekreftet. Privat innhold er låst.'); setBusy(false); }
     }, 500);
-    return () => { generation.current++; cancelRetry(); notifications.close(); channel.current = null; clearInterval(monitor); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', visibility); };
+    return () => { generation.current++; cancelRetry(); notifications.close(); channel.current = null; clearInterval(monitor); window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); window.removeEventListener('online', online); window.removeEventListener('offline', offline); document.removeEventListener('visibilitychange', visibility); };
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -461,7 +470,7 @@ export function PrivateAccess() {
     {suspended && !locked && <button disabled={busy || passwordBusy} onClick={() => void restore(true)}>Kontroller tilgang igjen</button>}
     {locked ? <button disabled={busy || passwordBusy} onClick={() => void logout()}>Prøv utlogging igjen</button>
       : session ? <section aria-label="Privat arbeidsrom">
-        <div hidden={settings}><PrivateDrafts sessionExpiresAt={session.expires_at} key={session.account_id + session.created_at} upload={upload} request={path => workspace(session, () => request(path), undefined, true, undefined, drivesSession(path) ? path : undefined)} mutation={(path, body) => mutation(path, body, session)} dirtyChanged={value => { draftDirty.current = value; }} settingsBlocked={value => { settingsBlocked.current = value; }} expired={() => { if (sameSession(activeSession.current, session)) { clear('Økten er utløpt. Logg inn på nytt.'); setBusy(false); setFocusLogin(true); } }} suspended={suspended} workspaceVisible={!settings} /></div>
+        <div hidden={settings}><PrivateDrafts sessionExpiresAt={session.expires_at} key={session.account_id + session.created_at} upload={upload} request={path => workspace(session, () => request(path), undefined, true, undefined, drivesSession(path) ? path : undefined)} mutation={(path, body) => mutation(path, body, session)} dirtyChanged={value => { draftDirty.current = value; }} settingsBlocked={value => { settingsBlocked.current = value; }} expired={() => { if (sameSession(activeSession.current, session)) { clear('Økten er utløpt. Logg inn på nytt.'); setBusy(false); setFocusLogin(true); } }} suspended={suspended} drivingOffline={drivingOffline} workspaceVisible={!settings} /></div>
         {settings && !suspended && <PasswordChange submit={changePassword} cancel={cancelSettings} busy={passwordBusy} />}
         <p>Økten utløper {new Intl.DateTimeFormat('nb-NO', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Oslo' }).format(new Date(session.expires_at))}.</p>
         <button ref={settingsButton} hidden={settings} disabled={busy || suspended} onClick={openSettings}>Brukerinnstillinger</button>

@@ -7,7 +7,7 @@ import { SourceFacts } from './PrivateImport';
 import { recoverOperation } from './recoverOperation';
 
 
-import { NoticeScreens, usePrivateNotices } from './PrivateNotices';
+import { NoticeHistory, NoticeScreens, usePrivateNotices } from './PrivateNotices';
 import { PrivateTrafficNotices } from './PrivateTrafficNotices';
 import { PrivateWorkdayView } from './PrivateWorkdayView';
 import { readDrivingResume } from './drivingResume';
@@ -20,7 +20,7 @@ export type Plan = { id: string; source_draft_id: string; source_revision: numbe
 type Summary = Pick<Plan, 'id' | 'source_draft_id' | 'source_revision' | 'expires_at'> & { service_date: string | null; state?: 'confirmed' | 'active' | 'ended' | 'aborted' };
 const historical = (item: Summary) => item.state === 'ended' || item.state === 'aborted';
 type Deletion = { id: string; expires_at: string; body: { operation_id: string; source_revision: number } };
-type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan' | 'history'; showPlan: () => void; showHistory: () => void; showPreparation: () => void; editActivity: (id: string) => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
+type Props = { saved: Saved | null; clean: boolean; request: (path: string) => Promise<any>; mutation: (path: string, body: object) => Promise<any>; expired: () => void; suspended: boolean; drivingOffline: boolean; lock: (value: boolean) => void; settingsBlocked: (value: boolean) => void; screen: 'upload' | 'import' | 'editor' | 'direct' | 'approval' | 'plan' | 'history'; showPlan: () => void; showHistory: () => void; showPreparation: () => void; editActivity: (id: string) => void; registryDirty: (value: boolean) => void; registryOpen: (value: boolean) => void; registryNavigation: number; workspaceVisible: boolean; sessionExpiresAt: string };
 const uuid = (v: any): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 const canonical = (v: any): string => JSON.stringify(v, (_, value) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 const live = (v: any) => typeof v === 'string' && Number.isFinite(Date.parse(v)) && Date.parse(v) > privateNow();
@@ -60,7 +60,7 @@ export function Facts({ content, classifications = {}, historical = false }: { c
     </>;
 }
 
-export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, lock, settingsBlocked, screen, showPlan, showHistory, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt, workspaceOpening, resumePending, resumeChecked }: Props & { workspaceOpening: boolean; resumePending: boolean; resumeChecked: () => void }) {
+export function PrivateConfirmation({ saved, clean, request, mutation, expired, suspended, drivingOffline, lock, settingsBlocked, screen, showPlan, showHistory, showPreparation, editActivity, registryDirty, registryOpen, registryNavigation, workspaceVisible, sessionExpiresAt, workspaceOpening, resumePending, resumeChecked }: Props & { workspaceOpening: boolean; resumePending: boolean; resumeChecked: () => void }) {
   const [noticeReaderOpen, setNoticeReaderOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(0);
   const [openLists, setOpenLists] = useState<Set<string>>(() => new Set());
@@ -219,6 +219,9 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     finally { if (alive.current && generation === reading.current) setBusy(false); }
   }
   useEffect(() => { if (screen === 'upload' || screen === 'history') void list(); }, [screen]);
+  useEffect(() => {
+    if (screen === 'history' && workspaceVisible && !suspended) void notices.load();
+  }, [screen, workspaceVisible, suspended]);
   async function begin() {
     if (!saved || !clean || pending || deletionRef.current || busLockedRef.current) return;
     const generation = epoch.current;
@@ -421,7 +424,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
     </div>
     <div hidden={screen === 'plan' && noticeReaderOpen}><NoticeScreens visible={screen !== 'plan' || !noticeReaderOpen} notices={notices} serviceDate={plan?.draft.service_date ?? null} back={() => notices.navigate('day')} /></div>
 
-    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={(screen !== 'plan' && !(screen === 'history' && items.some(item => item.id === plan.id && historical(item)))) || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); if (screen !== 'history') showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
+    {plan && <PrivateWorkdayView restored={resumePlan === plan.id} validPlan={validPlan} historicalDetails={<Facts historical content={plan.draft} classifications={plan.classifications} />} busy={busy} key={plan.id + ':' + planOpen} plan={plan} activitiesOpen={openLists.has(plan.id)} toggleActivities={() => setOpenLists(current => { const next = new Set(current); if (next.has(plan.id)) next.delete(plan.id); else next.add(plan.id); return next; })} hidden={(screen !== 'plan' && !(screen === 'history' && items.some(item => item.id === plan.id && historical(item)))) || !workspaceVisible} request={request} mutation={mutation} suspended={suspended || !!deleting || !!pending} drivingOffline={drivingOffline} expired={expired} planAvailable={planAvailable} busLocked={busLocked} guardBus={guardBus} guardSelection={guardSelection} guardStart={guardStart} guardOutcome={guardOutcome} notices={notices} readerChanged={setNoticeReaderOpen} busAvailability={busAvailability} startAvailability={startAvailability} remove={() => void remove()} closeView={() => { setPlan(null); setResumePlan(undefined); if (screen !== 'history') showPreparation(); }} showPreparation={showPreparation} shorten={value => setPlan(current => current?.id === plan.id && Date.parse(value) < Date.parse(current.expires_at) ? { ...current, expires_at: value } : current)} />}
     {plan && screen === 'plan' && busLocked && <button disabled={busy || suspended || !!deleting || !!pending} onClick={() => void abandonMissingPlan()}>Oppgi uavklart forsøk og lukk planen</button>}
     <div hidden={screen !== 'plan'}>{deleting && <div className="controls"><button disabled={busy || suspended} onClick={() => void remove()}>Prøv samme sletting igjen</button><button disabled={busy || suspended} onClick={() => void remove(true)}>Kontroller slettingen</button></div>}</div>
     <div hidden={(screen !== 'upload' && screen !== 'history' && (screen !== 'plan' || !!plan)) || notices.screen !== 'day'}>
@@ -433,6 +436,7 @@ export function PrivateConfirmation({ saved, clean, request, mutation, expired, 
       </>}{screen === 'upload' && <button type="button" disabled={suspended} onClick={notices.open}>Manuelt vedlikeholdte avvik</button>}<h3>{screen === 'history' ? 'Historikk' : 'Mine bekreftede planer'}</h3><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list()}>Oppdater planlisten</button>
     {listLoaded && !items.some(item => historical(item) === (screen === 'history')) && <p>{screen === 'history' ? 'Ingen avsluttede skift på denne siden av listen.' : 'Ingen aktive eller planlagte skift på denne siden av listen.'}</p>}<ul>{items.filter(item => historical(item) === (screen === 'history')).map(item => <li key={item.id}><button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void reopen(item.id)}>Åpne plan {item.service_date ?? 'ukjent dato'} · versjon {item.source_revision}</button> Utløper {date(item.expires_at)}</li>)}</ul>
     {cursor && <button disabled={busy || !!pending || !!deleting || busLocked || suspended} onClick={() => void list(true)}>Last flere planer</button>}
+    {screen === 'history' && <NoticeHistory notices={notices}/>}
     </div>
     </section>
   </>;

@@ -246,11 +246,12 @@ with httpx.Client(base_url=URL) as client:
   });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => failedChecks).toBeGreaterThan(0);
-  await expect(driving).toHaveCount(0);
+  await expect(driving).toHaveAttribute('data-workday-id', workdayId);
+  await expect(driving.getByRole('status').filter({hasText:'Ingen forbindelse'})).toBeVisible();
   await expect(page.getByRole('heading', {name: 'Mine utkast'})).toHaveCount(0);
   await expect.poll(() => failedChecks).toBeGreaterThan(1);
   sessionUnavailable = false;
-  await expect(driving).toHaveAttribute('data-workday-id', workdayId);
+  await expect(driving.getByRole('status').filter({hasText:'Ingen forbindelse'})).toHaveCount(0);
   await page.unroute(sessionRoute);
   const changeVisibility = (visibility: 'hidden' | 'visible') => page.evaluate(value => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value });
@@ -392,6 +393,17 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   const sequence = driving.getByRole('list', {name: 'Holdeplassprogresjon'});
   await expect(sequence).toContainText(names[2]);
   await expect(sequence).toContainText(names[3]);
+  await page.context().setOffline(true);
+  try {
+    await expect(driving.getByRole('status').filter({hasText:'Ingen forbindelse'})).toBeVisible();
+    await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
+    await expect(driving.getByRole('listitem').filter({hasText: 'Neste stopp'})).toContainText(names[2]);
+    await expect(driving.getByText('Midlertidig stengning ved neste holdeplass')).toBeVisible();
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(driving.getByRole('status').filter({hasText:'Ingen forbindelse'})).toHaveCount(0);
+  await expect(driving.getByRole('listitem').filter({hasText: 'Neste stopp'})).toContainText(names[2]);
   expect(await sequence.evaluate(element => {
     const footer = document.querySelector('.driving-footer')!.getBoundingClientRect();
     return [...element.querySelectorAll('.driving-stop-name')].every(name => {
@@ -607,6 +619,16 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   expect(recap.outcomes.outcomes).toContainEqual({activity_id:deadhead, outcome:'completed'});
   const finish = drive.getByRole('button', {name:'Avslutt tur', exact:true});
   const open = drive.getByRole('button', {name:'Åpne tur', exact:true});
+  await page.context().setOffline(true);
+  try {
+    await expect(drive.getByRole('status').filter({hasText:'Ingen forbindelse'})).toBeVisible();
+    await expect(drive).toHaveAttribute('data-activity-id', trip);
+    await expect(drive.getByRole('list', {name:'Holdeplassprogresjon'})).toContainText('Sandvika Nyrud');
+    await expect(finish).toBeDisabled();
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(finish).toBeEnabled();
   await finish.click();
   await expect(drive.getByRole('heading', {name:'Mellom turer'})).toBeVisible();
   expect(await kinds()).toEqual(['MealBreak','deadhead']);
@@ -738,6 +760,41 @@ with httpx.Client(base_url=URL) as client:
   await openPlan.click();
   await expect(page.getByRole('heading', {name:'Skift avsluttet'})).toBeVisible();
   await expect(page.getByRole('button', {name:'Gjenoppta kjøring'})).toHaveCount(0);
+});
+
+test('an ended manual notice is read-only in workspace history after a reload', async ({page}) => {
+  const account = 'synthetic-field-' + randomBytes(8).toString('hex');
+  const password = randomBytes(24).toString('hex');
+  execFileSync('docker', ['exec', '-i', project + '-private-api-1', 'python', '-'], {
+    input: 'from app.auth import provision\nprovision(' + JSON.stringify(account) + ', ' + JSON.stringify(password) + ')',
+  });
+  await page.goto('/private');
+  await page.getByLabel('Brukernavn').fill(account);
+  await page.getByLabel('Passord', {exact:true}).fill(password);
+  await page.getByRole('button', {name:'Logg inn', exact:true}).click();
+  await page.getByRole('button', {name:'Manuelt vedlikeholdte avvik', exact:true}).click();
+  await page.getByRole('button', {name:'Registrer avvik', exact:true}).click();
+  const title = 'Syntetisk avsluttet avvik på linje 413';
+  const description = 'Syntetisk fulltekst til historikken';
+  await page.getByLabel('Tittel', {exact:true}).fill(title);
+  await page.getByLabel('Linjer fra kilden (kommaseparert)').fill('413');
+  await page.getByLabel('Detaljert forklaring').fill(description);
+  await page.getByLabel('Gyldig tildato').fill(
+    new Date(Date.now() + 86_400_000).toLocaleDateString('sv-SE', {timeZone:'Europe/Oslo'}));
+  await page.getByRole('button', {name:'Lagre avvik', exact:true}).click();
+  const entry = page.locator('.notice-list details').filter({hasText:title});
+  await expect(entry).toBeVisible();
+  if (await entry.getAttribute('open') === null) await entry.locator('summary').click();
+  page.once('dialog', dialog => dialog.accept());
+  await entry.getByRole('button', {name:'Avslutt avvik manuelt'}).click();
+  await expect(entry).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('combobox', {name:'Side i arbeidsrommet'}).selectOption('history');
+  const record = page.getByRole('region', {name:'Avvikshistorikk'}).locator('details').filter({hasText:title});
+  await expect(record.locator('summary')).toContainText('Avsluttet manuelt');
+  await record.locator('summary').click();
+  await expect(record).toContainText(description);
+  await expect(record.getByRole('button')).toHaveCount(0);
 });
 
 test('dated X43 detour highlights the approaching stop without saving a false arrival', async ({page}) => {

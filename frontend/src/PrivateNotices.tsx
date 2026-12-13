@@ -308,6 +308,24 @@ export function usePrivateNotices(props: Props) {
 }
 
 export type NoticeController = ReturnType<typeof usePrivateNotices>;
+
+export function NoticeHistory({ notices: n }: { notices: NoticeController }) {
+  const now = useOperationalNow(true);
+  const archivedAt = (value: Notice) => value.status === 'ended_manually' ? value.edited_at : value.valid_until!;
+  const items = n.denied ? [] : n.records.filter(item => Date.parse(item.expires_at) > now
+    && (item.status === 'ended_manually' || item.valid_until && Date.parse(item.valid_until) <= now))
+    .sort((left, right) => Date.parse(archivedAt(right)) - Date.parse(archivedAt(left)));
+  return <section aria-labelledby="notice-history-title">
+    <h3 id="notice-history-title">Avvikshistorikk</h3>
+    <button type="button" disabled={n.busy || n.props.suspended} onClick={() => void n.load()}>Oppdater avvikshistorikken</button>
+    <p role="status">{n.busy ? 'Henter avvikshistorikk …' : n.message}</p>
+    {n.available && !items.length && <p>Ingen avsluttede eller utløpte avvik i historikken.</p>}
+    {!!items.length && <ul className="notice-list">{items.map(item => <li key={item.id}><details>
+      <summary>{item.title} · {noticeStatus(item, now)} · {osloDateTime(archivedAt(item))}</summary>
+      <NoticeFacts value={item} now={now}/>
+    </details></li>)}</ul>}
+  </section>;
+}
 export function NoticeScreens({ notices: n, back, serviceDate, visible = true }: { notices: NoticeController; serviceDate: string | null; back: () => void; visible?: boolean }) {
   // Reader-to-maintenance also reveals an ancestor after the screen switch.
   useEffect(() => { if (visible && n.screen !== 'day') n.title.current?.focus(); }, [visible, n.screen]);

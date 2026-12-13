@@ -37,27 +37,33 @@ function readTrip(value: any): Trip | null {
   return trip;
 }
 
-function TestDriving({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized}: {
+function TestDriving({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized, drivingOffline}: {
   trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void;
-  restoreFullscreen: boolean; synchronized: (trip: Trip) => void;
+  restoreFullscreen: boolean; synchronized: (trip: Trip) => void; drivingOffline: boolean;
 }) {
+  const [now, setNow] = useState(privateNow);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(privateNow()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const road = usePilotRoad(request);
   const verify = async () => {
     const value = readTrip(await request('/test-trip'));
     if (value?.id !== trip.id || Date.parse(value.expires_at) <= privateNow()) throw Error();
   };
+  if (now >= Date.parse(trip.expires_at)) return null;
   return createPortal(<main className="driving-view" aria-label="Kjørevisning for testtur" data-test-trip-id={trip.id}>
     <PositionAssistance authorized driving expiresAt={trip.expires_at} verifyAccess={verify} showSpeed={false}>
       <TestDrivingBody trip={trip} request={request} mutation={mutation} close={close} fullscreen={fullscreen}
-        restoreFullscreen={restoreFullscreen} synchronized={synchronized} road={road}/>
+        restoreFullscreen={restoreFullscreen} synchronized={synchronized} road={road} drivingOffline={drivingOffline}/>
     </PositionAssistance>
   </main>, document.body);
 }
 
-function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized, road}: {
+function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFullscreen, synchronized, road, drivingOffline}: {
   trip: Trip; request: Request; mutation: Mutation; close: () => void; fullscreen: () => void;
   restoreFullscreen: boolean; synchronized: (trip: Trip) => void;
-  road: ReturnType<typeof usePilotRoad>;
+  road: ReturnType<typeof usePilotRoad>; drivingOffline: boolean;
 }) {
   const [now, setNow] = useState(privateNow);
   const [saveError, setSaveError] = useState(false);
@@ -75,7 +81,7 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
   const {entries, offline} = useDriverNotices(trip.id, trip.id, request, '/test-trip/' + trip.id + '/notices');
   async function saveProgress() {
     const progress = unsaved.current;
-    if (!progress || busy.current) return;
+    if (!progress || busy.current || drivingOffline) return;
     busy.current = true;
     setSaving(true);
     try {
@@ -127,14 +133,14 @@ function TestDrivingBody({trip, request, mutation, close, fullscreen, restoreFul
       <strong>{ended ? view.phase === 'remembered' ? 'Siste stopp registrert' : 'Siste stopp nådd' : positionStatus(view)}</strong>
       {ended && <span>{positionStatus(view)}</span>}
       {saveError && <span>Holdeplassprogresjonen er foreløpig bare registrert på skjermen.</span>}
-      {offline && <span>Trafikkavvik kan være utdaterte</span>}
+      {drivingOffline ? <span role="status">Ingen forbindelse. Trafikkavvik kan være utdaterte.</span> : offline && <span>Trafikkavvik kan være utdaterte</span>}
     </div><DrivingDeviceStatus/><div className="driving-footer-actions">
       <DrivingFullscreenButton enter={fullscreen} restore={restoreFullscreen}/><button type="button" onClick={close}>Til Dagen din</button>
     </div></footer>
   </>;
 }
 
-export function PrivateTestTrip({request, mutation, enabled, suspended, openingChanged}: {request: Request; mutation: Mutation; enabled: boolean; suspended: boolean; openingChanged: (opening: boolean) => void}) {
+export function PrivateTestTrip({request, mutation, enabled, suspended, drivingOffline, openingChanged}: {request: Request; mutation: Mutation; enabled: boolean; suspended: boolean; drivingOffline: boolean; openingChanged: (opening: boolean) => void}) {
   const access = useRef({request, mutation});
   access.current = {request, mutation};
   const [trip, setTrip] = useState<Trip | null>(null);
@@ -175,7 +181,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
   const active = useRef(0);
   useEffect(() => {
     if (!enabled || suspended) {
-      setAccessReady(false);
+      if (!enabled || !drivingOffline) setAccessReady(false);
       if (!enabled) { setDriving(false); fullscreen.leave(); }
       return;
     }
@@ -225,7 +231,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
     };
     void restore();
     return () => { active.current++; window.clearTimeout(timer); };
-  }, [enabled, suspended, fullscreen.leave, fullscreen.restore, retryRestore]);
+  }, [enabled, suspended, drivingOffline, fullscreen.leave, fullscreen.restore, retryRestore]);
 
   useEffect(() => {
     if (!enabled || suspended || !open || trip) return;
@@ -292,7 +298,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
     finally { ongoing.current = false; setBusy(false); }
   }
 
-  if (!enabled || suspended) return null;
+  if (!enabled || suspended && !(drivingOffline && driving && trip && accessReady)) return null;
   if (driving && !accessReady) return createPortal(
     <main className="driving-view" aria-label="Gjenopptar testtur"><div>
       <p role="status">{restoreFailed ? 'Testturen kunne ikke kontrolleres.' : 'Kontrollerer tilgang og gjenopptar testturen …'}</p>
@@ -301,7 +307,7 @@ export function PrivateTestTrip({request, mutation, enabled, suspended, openingC
     </div></main>,
     document.body);
   return <section className="day-test-trip" aria-label={title}>
-    {driving && trip && accessReady && <TestDriving key={trip.id} trip={trip} request={request}
+    {driving && trip && accessReady && <TestDriving key={trip.id} trip={trip} request={request} drivingOffline={drivingOffline}
       mutation={mutation} close={closeDriving} fullscreen={fullscreen.enter} restoreFullscreen={fullscreen.wanted}
       synchronized={next => setTrip(current => current?.id === next.id ? next : current)}/>}
     {!accessReady && <p role="status">{restoreFailed ? 'Testturen kunne ikke kontrolleres.' : 'Gjenopptar kjøring …'}</p>}
