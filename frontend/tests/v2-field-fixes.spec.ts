@@ -564,6 +564,12 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   await expect(drive.getByRole('heading', {name:'Før første tur'})).toBeVisible();
   const work = drive.getByRole('list', {name:'Planlagt arbeid'});
   const kinds = () => work.getByRole('listitem').evaluateAll(rows => rows.map(row => row.getAttribute('data-period-activity')));
+  const periodFits = () => drive.locator('.driving-period').evaluate(period => {
+    const footer = period.parentElement!.querySelector('.driving-footer')!.getBoundingClientRect();
+    const panels = [...period.querySelectorAll<HTMLElement>('.driving-period-list, .driving-departure')];
+    return panels.every(panel => panel.scrollHeight <= panel.clientHeight + 1
+      && panel.getBoundingClientRect().bottom <= footer.top + 1);
+  });
   expect(await kinds()).toEqual(['Sign-on','deadhead']);
   await expect(work).toContainText('Garasje Gimle');
   await expect(work.locator('[aria-current="step"]')).toContainText('Tomkjøring');
@@ -572,6 +578,7 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   const ready = drive.getByRole('button', {name:'Klar på første stopp'});
   await expect(ready).toBeEnabled();
   await expect(drive.getByRole('button', {name:'Åpne tur', exact:true})).toHaveCount(0);
+  await expect.poll(periodFits).toBe(true);
   await page.screenshot({path:testInfo.outputPath('foer-foerste-tur.png')});
   const path = privateApi + '/workdays/' + workday;
   let saved = false;
@@ -608,6 +615,7 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   expect(await kinds()).toEqual(['MealBreak','deadhead']);
   await expect(work.locator('[aria-current="step"]')).toContainText('Tomkjøring');
   await expect(drive.getByText('12:00 · Olavsvern')).toBeVisible();
+  await expect.poll(periodFits).toBe(true);
   await page.screenshot({path:testInfo.outputPath('mellom-turer.png')});
   await ready.click();
   await expect(drive).toHaveAttribute('data-activity-id', second);
@@ -618,6 +626,7 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   await expect(drive).toHaveAttribute('data-activity-id', returnLeg);
   expect(await kinds()).toEqual(['deadhead','Sign-off']);
   await expect(drive.getByText('13:25 · Garasje Gimle')).toBeVisible();
+  await expect.poll(periodFits).toBe(true);
   await page.screenshot({path:testInfo.outputPath('etter-siste-tur.png')});
   await finish.click();
   await expect(drive).not.toHaveAttribute('data-activity-id', returnLeg);

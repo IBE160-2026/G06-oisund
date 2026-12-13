@@ -439,9 +439,39 @@ body:has(> .driving-view:not([hidden])) > #root { display: none; }
   }
   .driving-limit-warning strong { font-size: 20px; }
   .driving-own-speed { font-size: 11px; }
-  .driving-period { gap: .75rem; }
-  .driving-period-list li { padding-block: .25rem; }
+  .driving-view[data-period] .driver-speed-area { line-height: 1.25; }
+  .driving-period {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .75rem;
+  }
+  .driving-period .driving-period-list, .driving-period .driving-departure {
+    max-height: 100%;
+    min-height: 0;
+    overflow: auto;
+  }
+  .driving-period-list li {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: .5rem;
+    padding: .2rem .5rem;
+    line-height: 1.2;
+  }
   .driving-period-list li strong, .driving-period-list li span, .driving-period-list time { font-size: .92rem; }
+  .driving-period .driving-departure {
+    grid-row: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .2rem .75rem;
+    padding: .2rem .7rem;
+  }
+  .driving-period .driving-departure > :is(.driving-role, strong, .ready-at-stop, .driving-alerts, [role="status"]) {
+    flex-basis: 100%;
+  }
+  .driving-period .driving-departure > :is(strong, p, .driving-alerts),
+  .driving-period .ready-button {
+    margin-block: 0;
+  }
+  .driving-period .driving-departure > p { line-height: 1.2; }
   .driving-departure > strong { font-size: 1.3rem; }
   .driving-departure > p { font-size: .93rem; }
   .driving-view .ready-button { min-height: 40px; font-size: 1rem; }
