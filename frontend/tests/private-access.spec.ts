@@ -40,8 +40,9 @@ for (const width of [768, 1440]) {
     await expect(page.getByRole('button', { name: 'Logg inn', exact: true })).toBeFocused();
     const loginResponse = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/auth/login');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Privat arbeidsrom' })).toBeFocused();
-    await expect(page.getByRole('heading', { name: 'Mine utkast' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Privat arbeidsrom' })).toBeVisible();
+    // Once automatic resume is resolved the preparation heading owns focus.
+    await expect(page.getByRole('heading', { name: 'Mine utkast' })).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
     const cookies = await context.cookies();

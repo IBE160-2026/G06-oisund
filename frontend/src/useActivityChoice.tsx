@@ -34,11 +34,11 @@ export function useActivityChoice(props: ResourceProps, plan: Plan, terminal: bo
   const label = (id: string) => activityChoiceLabel(activities.find(a => a.id === id), plan.classifications[id]);
   const actions = <div>
     <p ref={status} tabIndex={-1} role="status" aria-label="Aktivitetsvalgstatus">{r.message}</p>
-    {(!r.proposal || !r.available || r.rejected) && <button disabled={r.busy || props.suspended} onClick={() => void r.load()}>Kontroller plantilgang og aktivitetsvalg</button>}
+    {(!r.proposal || !r.available || r.rejected) && !r.comparison && <button disabled={r.busy || props.suspended} onClick={() => void r.load()}>Kontroller plantilgang og aktivitetsvalg</button>}
     {!r.available && <p>Lagret aktivitetsvalg kan ikke bekreftes.</p>}
-    {r.available && r.proposal?.activity_id && <p>Lokalt forslag: {label(r.proposal.activity_id)}</p>}
-    {r.available && r.comparison && <>
-      <p>Gjeldende lagret valg: {r.comparison.activity_id ? label(r.comparison.activity_id) : 'Ingen aktivitet valgt'}</p>
+    {r.proposal?.activity_id && <p>Lokalt forslag: {r.available ? label(r.proposal.activity_id) : `aktivitet ${activities.findIndex(a => a.id === r.proposal?.activity_id) + 1}`}</p>}
+    {r.comparison && <>
+      {r.available && <p>Gjeldende lagret valg: {r.comparison.activity_id ? label(r.comparison.activity_id) : 'Ingen aktivitet valgt'}</p>}
       <button disabled={r.busy || props.suspended} onClick={() => void r.adoptCurrent('Lagret aktivitetsvalg er lastet inn. Det lokale forslaget er fjernet.').then(ok => { if (ok) status.current?.focus(); })}>Last inn lagret aktivitetsvalg</button>
     </>}
     {r.pending && !r.busy && <button disabled={props.suspended} onClick={() => void r.send(undefined, true)}>Kontroller aktivitetsvalget</button>}

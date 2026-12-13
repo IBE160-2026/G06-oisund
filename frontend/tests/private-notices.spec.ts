@@ -1,3 +1,4 @@
+import { inspectActivity, expandActivities } from './private-activity-helpers';
 import { test, expect, openedPlan, API, post, randomUUID, beforeUnload, setup, dayScreen, activityScreen, selected, python, account } from './private-activity-helpers';
 import { writeFileSync } from 'node:fs';
 setup();
@@ -172,7 +173,7 @@ async function measure(page: any) {
 
 test('source-linked prestart journey saves exact stable metadata, checks explicitly, qualifies edit, ends deliberately and retains selection', async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context);
-  await page.getByRole('button', { name: 'Velg aktivitet 2', exact: true }).click(); await activityScreen(page); await dayScreen(page);
+  await inspectActivity(page, 2); await activityScreen(page); await dayScreen(page);
   const initial = await (await context.request.get(API + '/workdays/' + plan.id + '/recap')).json(); let selections = 0, starts = 0, checks = 0, ends = 0;
   page.on('request', req => { if (req.method() === 'POST') { if (req.url().endsWith('/selection')) selections++; if (req.url().endsWith('/start')) starts++; if (req.url().endsWith('/check')) checks++; if (req.url().endsWith('/end')) ends++; } });
   await open(page); await expect(page.getByText('Ingen aktuelle avvik i registeret. Kontroller originalkilden.', { exact: true })).toBeVisible();
@@ -188,7 +189,7 @@ test('source-linked prestart journey saves exact stable metadata, checks explici
   page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Avslutt avvik manuelt', exact: true }).click(); await expect(status(page)).toHaveText('Avviket er avsluttet manuelt.'); expect(ends).toBe(1);
   await expect(page.getByRole('button', { name: 'Rediger Endret kildeopplysning', exact: true })).toHaveCount(0);
   const ended = (await list(context, plan)).notices[0]; expect(ended.status).toBe('ended_manually'); expect(ended.checked_at).toBe(checked.checked_at);
-  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); await page.getByRole('button', { name: 'Åpne valgt aktivitet', exact: true }).click(); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[1].id);
+  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); await activityScreen(page); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[1].id);
   expect(selections).toBe(0); expect(starts).toBe(0); expect(checks).toBe(1); expect((await (await context.request.get(API + '/workdays/' + plan.id + '/recap')).json())).toEqual(initial);
   await dayScreen(page); await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await open(page);
   await expect(page.locator('.notice-list summary')).toHaveCount(0); expect((await list(context, plan)).notices).toEqual([ended]);
@@ -199,21 +200,21 @@ test('actual synthetic PDF upload correction confirmation notice and terminal re
   await page.goto('/private'); await page.getByLabel('Brukernavn', { exact: true }).fill(account.username); await page.getByLabel('Passord', { exact: true }).fill(account.password); await page.getByRole('button', { name: 'Logg inn', exact: true }).click();
   await page.getByLabel('Velg tekst-PDF', { exact: true }).setInputFiles({ name: 'synthetic-11-4.pdf', mimeType: 'application/pdf', buffer: pdf }); await page.getByRole('button', { name: 'Rett eller legg til opplysninger', exact: true }).click(); await page.getByLabel('Fra sted', { exact: true }).first().fill('Rettet syntetisk oppmøtested 11.4');
   await page.getByRole('button', { name: 'Lagre utkast', exact: true }).click(); await page.getByRole('button', { name: 'Gjennomgå lagret utkast', exact: true }).click(); for (const select of await page.getByRole('region', { name: 'Gjennomgått versjon', exact: true }).locator('select').all()) await select.selectOption('manual'); for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check(); await page.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible(); await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await expect(selected(page)).toContainText('Rettet syntetisk oppmøtested 11.4'); await dayScreen(page);
+  await expandActivities(page); await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible(); await inspectActivity(page, 1); await activityScreen(page); await expect(selected(page)).toContainText('Rettet syntetisk oppmøtested 11.4'); await dayScreen(page);
   await open(page); await newNotice(page, 'Fiktivt avvik etter PDF-bekreftelse'); await save(page); await page.getByRole('button', { name: 'Kontrollerte kilden nå', exact: true }).click(); await expect(status(page)).toHaveText('Kildekontrollen er lagret.'); await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
-  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click(); await expect(page.getByRole('status', { name: 'Skiftstatus', exact: true })).toHaveText('Skiftstart er lagret.'); await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft avslutning', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click(); await expect(page.getByRole('status', { name: 'Skiftstatus', exact: true })).toHaveText('Skiftstart er lagret.'); await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft avslutning', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click(); await expect(page.getByText(/^Sist kontrollert:/)).toBeVisible(); await expect(page.getByRole('button', { name: 'Kontrollerte kilden nå', exact: true })).toBeEnabled();
 });
 
 test('dirty notice retains raw optional time, independent bus and activity proposal through safe day and activity navigation', async ({ page, context }) => {
-  const { plan, activities } = await openedPlan(page, context); await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await dayScreen(page);
+  const { plan, activities } = await openedPlan(page, context); await inspectActivity(page, 1); await activityScreen(page); await dayScreen(page);
   await page.getByRole('textbox', { name: 'Fysisk buss', exact: true }).fill('Ulagret buss'); await open(page); await newNotice(page, 'Beholdt forslag');
   await page.getByLabel('Gyldig fradato', { exact: true }).fill('2026-10-25'); await page.getByLabel('Gyldig fra: klokkeslett', { exact: true }).fill('02:30');
   await expect(page.getByLabel('Gyldig fra: forekomst', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Lagre avvik', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Fysisk buss', exact: true })).toHaveValue('Ulagret buss');
   // Existing bus proposals guard selection changes; pure consultation is enabled after cancelling only that independent proposal.
   await page.getByRole('button', { name: 'Avbryt bussendring', exact: true }).click();
-  await page.getByRole('button', { name: 'Åpne valgt aktivitet', exact: true }).click(); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[0].id); await dayScreen(page);
+  await activityScreen(page); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[0].id); await dayScreen(page);
   await open(page); await page.getByRole('button', { name: 'Tilbake til ulagret avvik', exact: true }).click(); await expect(page.getByLabel('Tittel', { exact: true })).toHaveValue('Beholdt forslag'); await expect(page.getByLabel('Gyldig fra: klokkeslett', { exact: true })).toHaveValue('02:30');
   await page.getByLabel('Gyldig fra: forekomst', { exact: true }).selectOption({ label: 'Andre forekomst' }); await save(page); expect((await list(context, plan)).notices[0].valid_from).toBe('2026-10-25T02:30:00+01:00'); await expect.poll(() => beforeUnload(page)).toBe(false);
   await page.getByRole('button', { name: 'Rediger Beholdt forslag', exact: true }).click(); await expect(page.getByLabel('Gyldig fra: klokkeslett', { exact: true })).toHaveValue('02:30:00'); await expect(page.getByLabel('Gyldig fradato', { exact: true })).toHaveValue('2026-10-25');
@@ -254,13 +255,13 @@ test('stale edit requires comparison and a new explicit save without overwriting
 
 test('Start in another window does not change account notice authority', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await open(page); await newNotice(page);
-  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
   await save(page); expect((await list(context, plan)).notices).toHaveLength(1);
   await expect(page.getByRole('region', { name: 'Lagret skiftstatus for sammenligning', exact: true })).toHaveCount(0);
 });
 
 test('terminal recap remains initial on reopen and independent notice management remains writable', async ({ page, context }) => {
-  const { plan } = await openedPlan(page, context); const n = await seed(context, plan); await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 }); await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
+  const { plan } = await openedPlan(page, context); const n = await seed(context, plan); await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' }); await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
   await page.reload(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible(); await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click(); await page.locator('.notice-list summary').click(); await expect(page.getByRole('link', { name: n.source_url, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Registrer avvik', exact: true })).toBeEnabled(); await expect(page.getByRole('button', { name: 'Kontrollerte kilden nå', exact: true })).toBeEnabled(); await expect(page.getByRole('button', { name: 'Avslutt avvik manuelt', exact: true })).toBeEnabled();
@@ -308,7 +309,7 @@ test('a delayed accepted reply keeps the subsequently chosen day screen and reac
 
 test('held initial parent authority does not disable independent account registry entry', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await seed(context, plan);
-  await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 }); await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
+  await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' }); await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
   let release!: () => void, received!: () => void; const gate = new Promise<void>(r => release = r), entered = new Promise<void>(r => received = r);
   await page.route('**:8001/workdays/' + plan.id + '/recap', async route => { const response = await route.fetch(); received(); await gate; await route.fulfill({ response }); });
   try { await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await entered; await expect(page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true })).toBeEnabled(); release(); await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible(); }
@@ -317,7 +318,7 @@ test('held initial parent authority does not disable independent account registr
 
 test('a dirty account notice remains explicitly saveable when the original shift closes elsewhere', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await open(page); await newNotice(page, 'Ulagret ved avslutning');
-  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
   await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
   await save(page); expect((await list(context, plan)).notices[0].title).toBe('Ulagret ved avslutning');
   await expect.poll(() => beforeUnload(page)).toBe(false);
@@ -360,7 +361,7 @@ for (const theme of ['Day', 'Night']) for (const width of [768, 1024, 1440]) tes
 for (const theme of ['Day', 'Night']) test(theme + ' SMS scope proposal survives navigation and saved text reloads', async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { plan } = await openedPlan(page, context); if (theme === 'Night') await page.getByRole('button', { name: 'Nattmodus', exact: true }).click();
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await dayScreen(page);
+  await inspectActivity(page, 1); await activityScreen(page); await dayScreen(page);
   await open(page); await newNotice(page, 'SMS traffic notice');
   const heading = 'Copied route heading ' + 'x'.repeat(279);
   await page.getByLabel('Linjer fra kilden (kommaseparert)', { exact: true }).fill(heading);

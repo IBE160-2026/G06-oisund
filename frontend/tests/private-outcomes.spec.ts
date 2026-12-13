@@ -1,11 +1,12 @@
-import { test, expect, openedPlan, API, post, randomUUID, selected, shiftStatus, beforeUnload, python, setup, dayScreen, activityScreen, account, futureOsloClockFallback } from './private-activity-helpers';
+import { inspectActivity } from './private-activity-helpers';
+import { activityPicker, expandActivities, test, expect, openedPlan, API, post, randomUUID, selected, shiftStatus, beforeUnload, python, setup, dayScreen, activityScreen, account, futureOsloClockFallback } from './private-activity-helpers';
 import { writeFileSync } from 'node:fs';
 setup();
 const progressStatus = (page: any) => page.getByRole('status', { name: 'Aktivitetsstatus og avslutningsstatus' });
 test('active multi-member local proposals are explicit on day and independently discardable', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await start(page); let writes = 0;
   page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/outcome')) writes++; });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed');
   await page.getByRole('button', { name: 'Neste aktivitet', exact: true }).click();
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped'); await dayScreen(page);
@@ -27,7 +28,7 @@ test('pending activity status describes original member and value after navigati
   const { plan, activities } = await openedPlan(page, context); await start(page);
   const path = '/workdays/' + plan.id + '/outcome'; let original: any, retry: any;
   await page.route('**:8001' + path, async route => { original = route.request().postDataJSON(); await route.fetch(); await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>lost</html>' }); });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('interrupted'); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Kontroller aktivitetsstatusen', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Neste aktivitet', exact: true }).click(); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[1].id);
@@ -58,10 +59,10 @@ test('current snapshot keeps acknowledged newer bus when an otherwise valid proj
 for (const invalid of ['wrong-workday', 'invalid-shape']) test(`malformed lifecycle ${invalid} current reply cannot shorten deadline or discard local outcome`, async ({ page, context }) => {
   await page.clock.install();
   const { plan, activities } = await openedPlan(page, context); await start(page);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed');
   await dayScreen(page);
-  const deadline = await page.getByText(/^Siste aktivitetsslutt:/).innerText();
+  const deadline = await page.getByText(/^Fast utløpsfrist:/).innerText();
   const path = '/workdays/' + plan.id + '/lifecycle';
   const original = await (await context.request.get(API + path)).json();
   const pauseAt = new Date(await page.evaluate(() => Date.now()) + 10000);
@@ -74,7 +75,7 @@ for (const invalid of ['wrong-workday', 'invalid-shape']) test(`malformed lifecy
   const reload = page.getByRole('button', { name: 'Hent skiftstatus igjen', exact: true });
   await reload.click();
   await expect(shiftStatus(page)).toContainText('kan ikke bekreftes');
-  const expiry = page.getByText(/^Siste aktivitetsslutt:/);
+  const expiry = page.getByText(/^Fast utløpsfrist:/);
   await expect(expiry).toHaveCount(0);
   expect(await page.evaluate(() => Date.now())).toBeLessThan(earlierMs);
   await page.clock.fastForward(6000);
@@ -111,9 +112,9 @@ test('held valid old-plan lifecycle reply cannot shorten a newly opened plan', a
   await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne plan 2031-02-02 · versjon 1', exact: true }).click();
   await expect(page.getByText('Ikke startet', { exact: true })).toBeVisible();
-  await start(page); await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await start(page); await inspectActivity(page, 1); await activityScreen(page);
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped'); await dayScreen(page);
-  const deadline = await page.getByText(/^Siste aktivitetsslutt:/).innerText(); const before = await recap(context, other);
+  const deadline = await page.getByText(/^Fast utløpsfrist:/).innerText(); const before = await recap(context, other);
   // The response alone precedes workspace postvalidation. Hold that auth read,
   // then queue a lock barrier behind it so the guarded read can finish while A
   // remains live. B has finished loading before the only remaining A read runs.
@@ -125,9 +126,9 @@ test('held valid old-plan lifecycle reply cannot shorten a newly opened plan', a
   release(); await validationReady;
   const barrier = page.evaluate(() => navigator.locks.request('private-auth-mutations', () => true));
   releaseValidation(); expect(await barrier).toBe(true);
-  await expect(page.getByText(/^Siste aktivitetsslutt:/)).toHaveText(deadline);
+  await expect(page.getByText(/^Fast utløpsfrist:/)).toHaveText(deadline);
   await page.clock.fastForward(Date.parse(terminal.result.expires_at) - await page.evaluate(() => Date.now()) + 1000);
-  await expect(page.getByText(/^Siste aktivitetsslutt:/)).toHaveText(deadline);
+  await expect(page.getByText(/^Fast utløpsfrist:/)).toHaveText(deadline);
   await expect(page.getByText('Startet manuelt', { exact: true })).toBeVisible();
   await activityScreen(page); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', other.draft.activities[0].id);
   await expect(page.getByLabel('Manuell aktivitetsstatus', { exact: true })).toHaveValue('skipped');
@@ -135,7 +136,7 @@ test('held valid old-plan lifecycle reply cannot shorten a newly opened plan', a
 });
 test('numeric bus current expiry preserves deadline and original proposal until authorized reconciliation', async ({ page, context }) => {
   const { plan } = await openedPlan(page, context);
-  const deadline = await page.getByText(/^Siste aktivitetsslutt:/).innerText();
+  const deadline = await page.getByText(/^Fast utløpsfrist:/).innerText();
   const bus = page.getByRole('region', { name: 'Fysisk buss', exact: true });
   const input = bus.getByLabel('Fysisk buss', { exact: true });
   await input.fill('Recoverable numeric expiry proposal');
@@ -150,17 +151,17 @@ test('numeric bus current expiry preserves deadline and original proposal until 
   await expect(bus.getByRole('button', { name: 'Kontroller busslagringen', exact: true })).toBeEnabled();
   await expect(page.getByRole('status', { name: 'Bussstatus' })).toContainText('uavklart');
   await expect(input).toHaveValue('Recoverable numeric expiry proposal');
-  await expect(page.getByText(/^Siste aktivitetsslutt:/)).toHaveText(deadline);
+  await expect(page.getByText(/^Fast utløpsfrist:/)).toHaveText(deadline);
   await expect.poll(() => beforeUnload(page)).toBe(true); expect(posts).toBe(1);
   await page.unroute('**:8001' + path);
   await bus.getByRole('button', { name: 'Kontroller busslagringen', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Bussstatus' })).toHaveText('Fysisk buss er lagret.');
   await expect(input).toHaveValue('Recoverable numeric expiry proposal');
-  await expect(page.getByText(/^Siste aktivitetsslutt:/)).toHaveText(deadline);
+  await expect(page.getByText(/^Fast utløpsfrist:/)).toHaveText(deadline);
   await expect.poll(() => beforeUnload(page)).toBe(false); expect(posts).toBe(1);
   expect((await recap(context, plan)).plan.expires_at).toBe(plan.expires_at);
 });
-async function start(page: any) { await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.'); }
+async function start(page: any) { await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.'); }
 async function save(page: any, value: string) { await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption(value); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click(); await expect(progressStatus(page)).toHaveText('Aktivitetsstatusen er lagret.'); }
 async function recap(context: any, plan: any) { const response = await context.request.get(API + '/workdays/' + plan.id + '/recap'); expect(response.status()).toBe(200); return response.json(); }
 async function tabTo(page: any, target: any) {
@@ -190,8 +191,8 @@ async function measure(scope: any, control: any) {
 
 test('prestart consultation explicit outcomes correction cancel end retained read-only recap', async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context);
-  await expect(page.getByRole('button', { name: 'Avslutt skift', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Velg aktivitet 2', exact: true }).click(); await activityScreen(page);
+  await expect(page.getByRole('button', { name: 'Avslutt skift', exact: true })).toHaveCount(0);
+  await activityPicker(page).selectOption({ index: 2 }); await activityScreen(page);
   await expect(page.getByText('Start skiftet før du registrerer aktivitetsstatus.', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Manuell aktivitetsstatus', { exact: true })).toHaveCount(0);
   expect((await recap(context, plan)).outcomes.outcomes.map((item: any) => item.outcome)).toEqual(Array(5).fill('unregistered'));
@@ -222,12 +223,13 @@ test('prestart consultation explicit outcomes correction cancel end retained rea
   expect(saved.lifecycle.started_at).toBe(before.lifecycle.started_at);
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start skift', exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Les aktivitet 5', exact: true }).click();
+  await inspectActivity(page, 5);
   await expect(selected(page)).toContainText('Tomkjøring');
   await expect(page.getByLabel('Manuell aktivitetsstatus', { exact: true })).toBeHidden();
   await expect(page.getByText('Skiftet er avsluttet. Aktivitetsstatusen er skrivebeskyttet.')).toBeVisible();
   expect((await context.request.get(API + '/workdays/' + plan.id + '/selection')).ok()).toBeTruthy();
   await page.reload();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('history');
   await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();
   expect(await recap(context, plan)).toEqual(saved);
@@ -235,7 +237,7 @@ test('prestart consultation explicit outcomes correction cancel end retained rea
 
 test('every real pause and nonpassenger member can receive an exact saved outcome', async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context); await start(page);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
   const values = ['completed', 'skipped', 'interrupted', 'completed', 'skipped'];
   for (let i = 0; i < values.length; i++) { await save(page, values[i]); if (i < values.length - 1) { await page.getByRole('button', { name: 'Neste aktivitet', exact: true }).click(); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[i + 1].id); } }
   expect((await recap(context, plan)).outcomes.outcomes).toEqual(activities.map((a: any, i: number) => ({ activity_id: a.id, outcome: values[i] })));
@@ -248,7 +250,7 @@ test('every real pause and nonpassenger member can receive an exact saved outcom
 
 for (const resource of ['outcome', 'close']) for (const failure of ['lost', 'html', 'malformed']) test(`${resource} ${failure} reply preserves identity and authorized recovery`, async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await start(page);
-  if (resource === 'outcome') { await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
+  if (resource === 'outcome') { await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
   else await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click();
   const path = '/workdays/' + plan.id + '/' + resource; let original: any;
   await page.route('**:8001' + path, async route => { original = route.request().postDataJSON(); await route.fetch(); if (failure === 'lost') return route.abort(); await route.fulfill(failure === 'html' ? { status: 200, contentType: 'text/html', body: '<html>synthetic proxy</html>' } : { status: 200, json: { operation_id: original.operation_id, result: {} } }); });
@@ -285,7 +287,7 @@ test('terminal state from another window blocks new writes and permits read-only
   await expect(page.getByText('Skiftet er avbrutt. Dagen er skrivebeskyttet.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start skift', exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Lagre fysisk buss', exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Les aktivitet 1', exact: true }).click();
+  await inspectActivity(page, 1);
   await page.getByRole('button', { name: 'Neste aktivitet', exact: true }).click();
   await expect(selected(page)).toContainText('Linje: 24');
   expect((await recap(context, plan)).lifecycle).toEqual(terminal.result);
@@ -308,10 +310,10 @@ test('terminal refresh keeps a known unsaved bus proposal discardable without ed
 
 for (const resource of ['start', 'selection', 'physical-bus']) test(`fresh stale ${resource} rejection resolves against current terminal authority`, async ({ page, context }) => {
   const { plan } = await openedPlan(page, context);
-  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_choice: 'unassigned', bus_revision: 0 });
   if (resource === 'physical-bus') await page.getByRole('region', { name: 'Fysisk buss', exact: true }).getByLabel('Fysisk buss', { exact: true }).fill('Unaccepted stale bus');
   const terminal = await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
-  await page.getByRole('button', { name: resource === 'start' ? 'Start skift' : resource === 'selection' ? 'Velg aktivitet 1' : 'Lagre fysisk buss', exact: true }).click(); if (resource === 'start') await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+  if (resource === 'selection') await inspectActivity(page, 1); else await page.getByRole('button', { name: resource === 'start' ? 'Start skift' : 'Lagre fysisk buss', exact: true }).click(); if (resource === 'start') await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   if (resource !== 'start') {
     const status = page.getByRole('status', { name: resource === 'selection' ? 'Aktivitetsvalgstatus' : 'Bussstatus' });
     await expect(status).toContainText('ble ikke lagret');
@@ -324,13 +326,13 @@ for (const resource of ['start', 'selection', 'physical-bus']) test(`fresh stale
 
 test('terminal pause consultation labels transient member without writing saved selection', async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context); await start(page);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await dayScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await dayScreen(page);
   await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft avslutning', exact: true }).click();
   await page.getByRole('heading', { name: 'Skift avsluttet', exact: true }).waitFor();
   let selectionWrites = 0; page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/selection')) selectionWrites++; });
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await page.getByText('Vis 2 pauserader', { exact: true }).click();
-  await page.getByRole('button', { name: 'Les aktivitet 3', exact: true }).click();
+  await inspectActivity(page, 3);
   await expect(selected(page)).toContainText('Skrivebeskyttet konsultasjon · Aktivitet 3'); await dayScreen(page);
   await expect(page.getByText('Aktivitet i lesevisning i denne pausegruppen: aktivitet 3.', { exact: true })).toBeVisible();
   await expect(page.getByText(/Manuelt valgt aktivitet i denne pausegruppen/)).toHaveCount(0);
@@ -344,7 +346,7 @@ for (const mode of ['outcome-dirty', 'outcome-pending', 'bus-pending']) test(`re
   let original: any;
   if (mode !== 'outcome-dirty') await page.route('**:8001' + path, async route => { original = route.request().postDataJSON(); await route.fetch(); await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>synthetic lost response</html>' }); });
   if (resource === 'outcome') {
-    await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+    await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
     await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped');
     if (mode === 'outcome-pending') { await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click(); await expect(progressStatus(page)).toContainText('uavklart'); await expect(page.getByRole('button', { name: 'Kontroller aktivitetsstatusen', exact: true })).toBeEnabled(); }
     await dayScreen(page);
@@ -414,7 +416,7 @@ for (const width of [768, 1024, 1440]) for (const theme of ['Dag', 'Natt']) test
   const { plan } = await openedPlan(page, context); await start(page);
   if (theme === 'Natt') await page.getByRole('button', { name: 'Nattmodus', exact: true }).click();
   await page.evaluate(() => document.documentElement.style.fontSize = '200%');
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await save(page, 'completed');
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await save(page, 'completed');
   const measures = [await measure(page.getByRole('region', { name: 'Registrert aktivitetsstatus', exact: true }), page.getByLabel('Manuell aktivitetsstatus', { exact: true }))];
   await page.screenshot({ path: `../docs/evidence/11-3-outcome-${width}-${theme === 'Dag' ? 'day' : 'night'}.png`, fullPage: true });
   await dayScreen(page); await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click();
@@ -453,9 +455,9 @@ test('actual synthetic upload edit confirm start outcome close recap journey', a
   for (const select of await page.getByRole('region', { name: 'Gjennomgått versjon', exact: true }).locator('select').all()) await select.selectOption('manual');
   for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
   await page.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible(); await start(page);
+  await expandActivities(page); await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible(); await start(page);
   const plans = await (await context.request.get(API + '/workdays')).json(); const plan = await (await context.request.get(API + '/workdays/' + plans.workdays[0].id)).json();
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page);
   await expect(selected(page)).toContainText('Rettet syntetisk oppmøtested 11.3'); await save(page, 'skipped');
   await dayScreen(page); await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft avslutning', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();
@@ -479,8 +481,8 @@ test('all unknown recap preserves literal Oslo offset transition dates and exact
 test('keyboard-only outcome save closure cancel confirm and recap navigation traverses real controls', async ({ page, context }) => {
   await openedPlan(page, context);
   await tabTo(page, page.getByRole('button', { name: 'Start skift', exact: true })); await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Bekreft skiftstart', exact: true })).toBeFocused(); await page.keyboard.press('Enter'); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
-  await tabTo(page, page.getByRole('button', { name: 'Velg aktivitet 1', exact: true })); await page.keyboard.press('Enter'); await expect(selected(page)).toBeVisible();
+  await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })).toBeFocused(); await page.keyboard.press('Enter'); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
+  await tabTo(page, activityPicker(page)); await page.keyboard.press('ArrowDown'); await expect(selected(page)).toBeVisible();
   const choice = page.getByLabel('Manuell aktivitetsstatus', { exact: true }); await tabTo(page, choice);
   await page.keyboard.press('Home'); await page.keyboard.press('ArrowDown'); await expect(choice).toHaveValue('completed');
   await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true })).toBeFocused(); await page.keyboard.press('Enter'); await expect(progressStatus(page)).toHaveText('Aktivitetsstatusen er lagret.');
@@ -508,7 +510,7 @@ test('keyboard-only outcome save closure cancel confirm and recap navigation tra
 for (const resource of ['outcome', 'close']) for (const currentFacts of ['available', 'unavailable']) test(`validated ${resource} capacity rejection with ${currentFacts} facts explains wait and permits cancellation without automatic writes`, async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await start(page); let posts = 0;
   await page.route('**:8001/workdays/' + plan.id + '/' + resource, route => { posts++; return route.fulfill({ status: 429, json: { detail: { code: resource + '_receipt_capacity', message: 'For mange lagringsforsøk. Vent til tidligere planer utløper.' } } }); });
-  if (resource === 'outcome') { await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
+  if (resource === 'outcome') { await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
   else await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click();
   if (resource === 'close') await expect(page.getByRole('button', { name: 'Bekreft avslutning', exact: true })).toBeEnabled();
   if (currentFacts === 'unavailable') await page.route('**:8001/workdays/' + plan.id + '/recap', route => route.fulfill({ status: 503, json: { detail: 'synthetic unavailable after known rejection' } }));
@@ -538,7 +540,7 @@ test('lost abort response resolves exclusively through authorized close lookup w
 
 test('stale outcome rejection distinguishes newer saved value and retained proposal until explicit save', async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context); await start(page); const attempts: any[] = [];
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed');
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed');
   await post(context, '/workdays/' + plan.id + '/outcome', { operation_id: randomUUID(), expected_revision: 0, expected_lifecycle_revision: 1, activity_id: activities[0].id, outcome: 'skipped' });
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/workdays/' + plan.id + '/outcome')) attempts.push(req.postDataJSON()); });
   await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click(); await expect(progressStatus(page)).toContainText('Forsøket ble avvist.');
@@ -553,7 +555,7 @@ for (const recovery of ['lookup', 'retry']) test(`lost accepted outcome ${recove
   const path = '/workdays/' + plan.id + '/outcome';
   await page.route('**:8001' + path, async route => { original = route.request().postDataJSON(); await route.fetch(); await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>lost</html>' }); });
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith(path)) writes.push(req.postDataJSON()); });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Kontroller aktivitetsstatusen', exact: true })).toBeEnabled(); await page.unroute('**:8001' + path);
   await post(context, path, { operation_id: randomUUID(), expected_revision: 1, expected_lifecycle_revision: 1, activity_id: activities[0].id, outcome: 'interrupted' });
   await page.getByRole('button', { name: recovery === 'lookup' ? 'Kontroller aktivitetsstatusen' : 'Prøv samme aktivitetsstatus igjen', exact: true }).click();
@@ -570,7 +572,7 @@ for (const recovery of ['lookup', 'retry']) test(`lost accepted outcome ${recove
 for (const denial of ['unavailable', 'deleted']) test(`known unsent outcome remains locally discardable after ${denial} current facts`, async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await start(page); let writes = 0;
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/outcome')) writes++; });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped'); await dayScreen(page);
+  await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped'); await dayScreen(page);
   if (denial === 'deleted') await post(context, '/workdays/' + plan.id + '/delete', { operation_id: randomUUID(), source_revision: 1 });
   else await page.route('**:8001/workdays/' + plan.id + '/recap', route => route.fulfill({ status: 503, json: { detail: 'synthetic unavailable' } }));
   await page.getByRole('button', { name: 'Hent skift og aktivitetsstatus igjen', exact: true }).click();
@@ -583,7 +585,7 @@ for (const denial of ['unavailable', 'deleted']) test(`known unsent outcome rema
 
 for (const resource of ['outcome', 'close']) for (const invalidation of ['account', 'session-expired']) test(`held ${resource} receipt cannot enter ${invalidation} workspace`, async ({ page, context }) => {
   const { plan } = await openedPlan(page, context); await start(page);
-  if (resource === 'outcome') { await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
+  if (resource === 'outcome') { await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
   else await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click();
   let release!: () => void, entered!: () => void, operation: any;
   const gate = new Promise<void>(resolve => release = resolve), received = new Promise<void>(resolve => entered = resolve);
@@ -619,7 +621,7 @@ for (const resource of ['outcome', 'close']) for (const boundary of ['deletion',
     await page.getByRole('button', { name: `Åpne plan ${plan.draft.service_date} · versjon 1`, exact: true }).click();
   }
   await start(page);
-  if (resource === 'outcome') { await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
+  if (resource === 'outcome') { await activityPicker(page).selectOption({ index: 1 }); await activityScreen(page); await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('completed'); }
   else await page.getByRole('button', { name: 'Avslutt skift', exact: true }).click();
   let release!: () => void, entered!: () => void, operation: any;
   const gate = new Promise<void>(resolve => release = resolve), received = new Promise<void>(resolve => entered = resolve);

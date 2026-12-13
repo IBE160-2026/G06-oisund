@@ -1,3 +1,4 @@
+import { inspectActivity } from './private-activity-helpers';
 import { measureChoices } from './tablet-pc-native';
 import { test, expect, openedPlan, setup, account, activityScreen, dayScreen, post } from './private-activity-helpers';
 import { measure, measureFocus } from './tablet-pc-measurements';
@@ -37,14 +38,14 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon', exact: true })).toBeVisible();
   await measureChoices(page, info, 'draft-review'); await measure(page, info, 'draft-review'); await measureFocus(page, info, 'draft-review');
   await page.getByRole('button', { name: 'Avbryt gjennomgang', exact: true }).click();
-  await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
   await measure(page, info, 'day'); await measureFocus(page, info, 'day');
   await page.getByText('Vis 2 pauserader', { exact: true }).click();
   await measure(page, info, 'day-expanded-pauses'); await measureFocus(page, info, 'day-expanded-pauses');
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+  await inspectActivity(page, 1); await activityScreen(page);
   await measure(page, info, 'selected-activity'); await measureFocus(page, info, 'selected-activity');
-  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await expect(page.getByRole('button', { name: 'Bekreft skiftstart', exact: true })).toBeEnabled(); await measure(page, info, 'start-confirmation'); await measureFocus(page, info, 'start-confirmation');
-  await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await expect(page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })).toBeEnabled(); await measure(page, info, 'start-confirmation'); await measureFocus(page, info, 'start-confirmation');
+  await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Skiftstatus', exact: true })).toHaveText('Skiftstart er lagret.');
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped');
   await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
@@ -72,7 +73,7 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   await expect(page.getByRole('status', { name: 'Avviksstatus', exact: true })).toHaveText('Avviket er lagret.'); await measure(page, info, 'notice-saved');
   await expect(page.locator('.notice-list details[open]:visible')).toHaveCount(1); await measure(page, info, 'notice-details');
   await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
-  await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
   await page.getByRole('button', { name: 'Les avvik for linjer og datoer', exact: true }).click();
   await expect(page.getByText('Lagrede avvik er hentet.', { exact: true })).toBeVisible();
   await page.locator('.notice-list summary:visible').first().click(); await measure(page, info, 'notice-reader'); await measureFocus(page, info, 'notice-reader');

@@ -1,3 +1,4 @@
+import { activityPicker } from './private-activity-helpers';
 import { type Page } from '@playwright/test';
 import type { RoadManifest } from '../src/roadLimits';
 import { account, expect, openedPlan, setup, test } from './private-activity-helpers';
@@ -164,7 +165,7 @@ test('private activity uses explicit GPS opt-in, freshness and one watch across 
   await page.clock.install();
   await syntheticPosition(page);
   const { plan, activities } = await openedPlan(page, context);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   const start = page.getByRole('button', { name: 'Start fartsmåling', exact: true });
   const speed = page.getByLabel('Målt egen fart');
   await expect(start).toBeEnabled();
@@ -195,7 +196,7 @@ test('private activity uses explicit GPS opt-in, freshness and one watch across 
 test('denied and hidden location requires explicit resume and clears current data', async ({ page, context }) => {
   await syntheticPosition(page);
   await openedPlan(page, context);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   await page.getByRole('button', { name: 'Start fartsmåling', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.v2SyntheticPosition.count())).toBe(1);
   await page.evaluate(() => window.v2SyntheticPosition.fail(1));
@@ -214,7 +215,7 @@ test('account settings stop the watch and a changed server selection blocks loca
   await page.clock.install();
   await syntheticPosition(page);
   const { activities } = await openedPlan(page, context);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   const speed = page.getByRole('region', { name: 'Egen fart (GPS)' });
   await speed.getByRole('button', { name: 'Start fartsmåling' }).click();
   await expect.poll(() => page.evaluate(() => window.v2SyntheticPosition.count())).toBe(1);
@@ -254,7 +255,7 @@ test('road signs and own speed have independent availability and share one GPS w
   const manifest = roadManifest(Date.now());
   await stubRoad(page, () => ({ status: 'qualified', manifest }));
   await openedPlan(page, context, true);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   const road = page.getByRole('region', { name: 'Fartsgrense', exact: true });
   const roadStatus = road.getByRole('status');
   const startRoad = road.getByRole('button', { name: 'Start vegmatching' });
@@ -345,7 +346,7 @@ test('explicit road restart requalifies the entire snapshot before counting new 
   let requests = 0;
   await stubRoad(page, () => { requests++; return response; });
   await openedPlan(page, context, true);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
 
   const road = page.getByRole('region', { name: 'Fartsgrense', exact: true });
   const status = road.getByRole('status');
@@ -446,7 +447,7 @@ test('road source retry checks qualification and cancellation before sensing', a
   let requests = 0;
   await stubRoad(page, () => { requests++; return reply; }, epoch);
   await openedPlan(page, context, true);
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
 
   const road = page.getByRole('region', { name: 'Fartsgrense', exact: true });
   const status = road.getByRole('status');

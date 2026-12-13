@@ -1,4 +1,4 @@
-import { preparation, editor, planScreen } from './private-screen-helpers';
+import { preparation, editor, planScreen, attemptLinkNavigation } from './private-screen-helpers';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -104,7 +104,7 @@ for (const width of [768, 1440]) for (const night of [false, true]) test(`bus ke
   await expect(page.getByRole('button', { name: 'Lukk planen', exact: true })).toBeDisabled();
   await saveBus(page).focus(); await page.keyboard.press('Enter');
   await expect(busStatus(page)).toHaveText('Fysisk buss er lagret.');
-  await expect(busInput(page)).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Start skift', exact: true })).toBeFocused();
   await busInput(page).fill('korrigert');
   await page.getByRole('button', { name: 'Avbryt bussendring', exact: true }).click();
   await expect(busInput(page)).toHaveValue(' 0006 / 090 '); await expect(busInput(page)).toBeFocused();
@@ -190,7 +190,8 @@ test('missing lookup stays uncertain; successful lookup verifies current bus', a
   await busInput(page).fill('0012'); await saveBus(page).click();
   await page.getByRole('button', { name: 'Kontroller busslagringen', exact: true }).click();
   await expect(busStatus(page)).toContainText('uavklart'); await expect(busInput(page)).toHaveValue('0012');
-  await expect(page.getByRole('heading', { name: 'Bekreftet plan · versjon 1', exact: true })).toBeVisible();
+  await expect(page.getByText('Bekreftet plan · 2031-01-02 · versjon 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Vis planlagte aktiviteter/ }).click();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await page.unroute('**:8001/workdays/*/physical-bus');
   await page.getByRole('button', { name: 'Prøv samme busslagring igjen', exact: true }).click();
@@ -282,9 +283,9 @@ test('remote deletion after bus acceptance hides authority and preserves the sam
     await route.fulfill({ response });
   });
   await busInput(page).fill('behold lokalt 0012'); await saveBus(page).click();
-  await expect(page.getByText('Planfakta er skjult til plantilgangen er kontrollert.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kontrollerer plantilgang …', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Bekreftet plan · versjon 1', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Bekreftet plan · 2031-01-02 · versjon 1', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/^Lagret verdi:/)).toHaveCount(0);
   await expect(busInput(page)).toHaveValue('behold lokalt 0012');
   await expect(busStatus(page)).toContainText('uavklart');
@@ -304,12 +305,13 @@ test('denied current bus read hides authority until successful recovery and oper
     return route.continue();
   });
   await busInput(page).fill('0012'); await saveBus(page).click();
-  await expect(page.getByText('Planfakta er skjult til plantilgangen er kontrollert.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kontrollerer plantilgang …', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toHaveCount(0);
   await expect(busInput(page)).toHaveValue('0012');
   denied = false;
   await page.getByRole('button', { name: 'Kontroller plantilgangen', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Bekreftet plan · versjon 1', exact: true })).toBeVisible();
+  await expect(page.getByText('Bekreftet plan · 2031-01-02 · versjon 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Vis planlagte aktiviteter/ }).click();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await expect(busStatus(page)).toContainText('fortsatt uavklart');
   await page.getByRole('button', { name: 'Kontroller busslagringen', exact: true }).click();
@@ -324,11 +326,12 @@ test('initial denied bus read recovery populates the current saved value', async
   await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); let denied = true;
   await page.route('**:8001' + path, route => denied ? route.fulfill({ status: 404, json: { detail: 'synthetic denied initial read' } }) : route.continue());
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
-  await expect(page.getByText('Planfakta er skjult til plantilgangen er kontrollert.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Kontrollerer plantilgang …', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toHaveCount(0);
   denied = false; await page.getByRole('button', { name: 'Kontroller plantilgangen', exact: true }).click();
   await expect(busInput(page)).toHaveValue(' 0012 ');
-  await expect(page.getByRole('heading', { name: 'Bekreftet plan · versjon 1', exact: true })).toBeVisible();
+  await expect(page.getByText('Bekreftet plan · 2031-01-02 · versjon 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^Vis planlagte aktiviteter/ }).click();
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
 });
 
@@ -383,7 +386,7 @@ test('review fixes invalid whitespace against saved-null bus remains cancellable
   await expect(page.getByRole('button', { includeHidden: true, name: 'Nytt utkast', exact: true })).toBeDisabled();
   await expectUnload(page, true);
   page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('link', { name: 'Åpne fiktiv demo', exact: true }).click();
+  await attemptLinkNavigation(page);
   await expect(page).toHaveURL(/\/private$/); await expect(busInput(page)).toHaveValue(invalid);
   await page.getByRole('button', { name: 'Avbryt bussendring', exact: true }).click();
   await expect(busInput(page)).toHaveValue(''); await expectUnload(page, false);
@@ -426,7 +429,7 @@ for (const unresolved of [false, true]) test(`bus-only outer leave guards retain
   await expect(page.getByRole('button', { includeHidden: true, name: 'Åpne 2031-01-02 · versjon 1', exact: true })).toBeDisabled();
   let prompts = 0;
   page.once('dialog', async dialog => { prompts++; expect(dialog.message()).toContain('går tapt'); await dialog.dismiss(); });
-  await page.getByRole('link', { name: 'Åpne fiktiv demo', exact: true }).click(); await expect(page).toHaveURL(/\/private$/);
+  await attemptLinkNavigation(page); await expect(page).toHaveURL(/\/private$/);
   page.once('dialog', async dialog => { prompts++; expect(dialog.message()).toContain('utlogging'); await dialog.dismiss(); });
   await page.getByRole('button', { name: 'Logg ut', exact: true }).click(); expect(prompts).toBe(2); await expect(busInput(page)).toHaveValue('bus-only proposal');
   if (unresolved) { await page.unroute('**:8001/workdays/*/physical-bus'); await page.getByRole('button', { name: 'Kontroller busslagringen', exact: true }).click(); await expect(busStatus(page)).toHaveText('Fysisk buss er lagret.'); }
@@ -444,14 +447,16 @@ for (const unresolved of [false, true]) test(`near-expiry bus-only ${unresolved 
   await expect(busInput(page)).toBeEnabled(); await expectUnload(page, false);
   let release!: () => void, entered!: () => void;
   const gate = new Promise<void>(resolve => release = resolve), waiting = new Promise<void>(resolve => entered = resolve);
-  if (unresolved) await page.route('**:8001/workdays/' + plan.id + '/physical-bus', async route => { if (route.request().method() === 'GET') return route.continue(); const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }); });
+  let delivered!: () => void;
+  const delivery = new Promise<void>(resolve => delivered = resolve);
+  if (unresolved) await page.route('**:8001/workdays/' + plan.id + '/physical-bus', async route => { if (route.request().method() === 'GET') return route.continue(); const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }); delivered(); });
   try {
     await busInput(page).fill('near expiry'); if (unresolved) { await saveBus(page).click(); await waiting; }
     await expectUnload(page, true);
     await page.clock.fastForward(6000); await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Kontroller busslagringen', exact: true })).toHaveCount(0); await expectUnload(page, false);
   await preparation(page); await expect(page.getByRole('button', { name: 'Nytt utkast', exact: true })).toBeEnabled(); await expect(page.getByRole('button', { name: 'Oppdater planlisten', exact: true })).toBeEnabled();
-    if (unresolved) { const returned = page.waitForResponse(response => response.url().endsWith('/workdays/' + plan.id + '/physical-bus') && response.request().method() === 'POST'); release(); await (await returned).finished(); }
+    if (unresolved) { release(); await delivery; }
     await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true })).toHaveCount(0); await expectUnload(page, false);
   } finally { release?.(); }
 });

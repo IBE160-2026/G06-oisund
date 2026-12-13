@@ -1,3 +1,4 @@
+import { activityPicker } from './private-activity-helpers';
 import type { RoadManifest } from '../src/roadLimits';
 import { expect, openedPlan, setup, test } from './private-activity-helpers';
 
@@ -119,7 +120,7 @@ test('stop anchors recover and progress beside road matching and speed on one wa
     }
     return route.fulfill({ headers: cors, json: { ...scope, revision: current?.revision ?? 0, anchor: current } });
   });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   const panel = page.getByRole('region', { name: 'Holdeplassassistanse', exact: true });
   const options = panel.getByLabel('Holdeplassforekomst');
   const manual = panel.getByRole('button', { name: 'Sett manuelt holdepunkt' });
@@ -301,7 +302,7 @@ test('the official v2 mapping saves an explicit manual stop without starting geo
       workday_id: plan.id, operation_id: command.operation_id, accepted_revision: 1, accepted_at: acceptedAt,
     } });
   });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await activityPicker(page).selectOption({ index: 1 });
   const panel = page.getByRole('region', { name: 'Holdeplassassistanse', exact: true });
   const manual = panel.getByRole('button', { name: 'Sett manuelt holdepunkt' });
   const start = panel.getByRole('button', { name: 'Start holdeplassassistanse' });

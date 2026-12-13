@@ -1,3 +1,4 @@
+import { inspectActivity } from './private-activity-helpers';
 import { test, expect, setup, account, API, post, openedPlan, beforeUnload, randomUUID, activityScreen, shiftStatus } from './private-activity-helpers';
 import { editor, preparation } from './private-screen-helpers';
 import { execFileSync } from 'node:child_process';
@@ -345,8 +346,8 @@ for (const resource of ['notice', 'outcome']) for (const night of [false, true])
     await expect(page.getByRole('status', { name: 'Avviksstatus', exact: true })).toContainText('uavklart');
     await measureRecovery(page, page.getByRole('region', { name: 'Avviksvedlikehold', exact: true }), recover, '11-5-crossday-recovery-notice-390-' + (night ? 'night' : 'day'));
   } else {
-    await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
-    await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click(); await activityScreen(page);
+    await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
+    await inspectActivity(page, 1); await activityScreen(page);
     await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('interrupted');
     await page.route('**:8001/workdays/*/outcome', route => route.abort()); await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
     const recover = page.getByRole('button', { name: 'Prøv samme aktivitetsstatus igjen', exact: true }); await expect(recover).toBeEnabled();

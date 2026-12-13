@@ -1,4 +1,4 @@
-import { preparation, editor, planScreen } from './private-screen-helpers';
+import { preparation, editor, planScreen, attemptLinkNavigation } from './private-screen-helpers';
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -96,6 +96,7 @@ for (const policy of [1, 2]) test(`review fixes real legacy policy ${policy} reo
   for (let opened = 0; opened < 2; opened++) {
     await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
     const confirmed = page.getByRole('region', { name: 'Bekreftet plan', exact: true });
+    await expandPlan(page);
     const current = confirmed.getByRole('region', { name: 'Dagsoversikt', exact: true }).locator(`[data-activity-id="${draft.draft.activities[0].id}"]`);
     await expect(current.locator('.day-uncertainty')).toHaveText('Usikkerhet: Concrete manual note.');
     await confirmed.getByText('Bekreftede detaljer og historisk kilde', { exact: true }).click();
@@ -178,7 +179,8 @@ for (const kind of ['trip', 'deadhead', 'CAR']) test(`review unknown contract an
   if (kind === 'trip') await expect(currentUnknowns).toContainText('retning');
   await review(page);
   const region = page.getByRole('region', { name: 'Gjennomgått versjon' });
-  await expect(region).toContainText('Godta manglende turinformasjon');
+  if (kind === 'trip') await expect(region).toContainText('Jeg har gjennomgått og godtar:');
+  else await expect(region.getByRole('checkbox', { name: /Jeg har gjennomgått og godtar/ })).toHaveCount(0);
   await expect(region.getByRole('checkbox', { name: /turnummer er ukjent/ })).toHaveCount(kind === 'trip' ? 1 : 0);
   await expect(region.getByRole('checkbox', { name: /retning er ukjent/ })).toHaveCount(kind === 'trip' ? 1 : 0);
   await decide(page);
@@ -202,6 +204,7 @@ for (const [kind, field, value, missing] of [
   expect(await fact.textContent()).toBe(missing ? 'Ukjent' : value);
   await expect(region.getByRole('checkbox', { name: new RegExp(label + ' er ukjent') })).toHaveCount(kind === 'trip' && missing ? 1 : 0);
   await decide(page); await region.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true }).click();
+  await expandPlan(page);
   const day = page.getByRole('region', { name: 'Dagsoversikt', exact: true });
   const member = day.locator('[data-activity-id="' + saved.draft.activities[0].id + '"]');
   if (kind === 'trip' && missing) await expect(member.locator('p').filter({ hasText: /^Ukjent:/ })).toContainText(label);
@@ -209,6 +212,12 @@ for (const [kind, field, value, missing] of [
   else await expect(member.locator('p').filter({ hasText: /^Ukjent:/ })).not.toContainText(label);
   expect((await (await context.request.get(API + '/drafts/' + saved.id)).json()).draft.activities[0][field]).toBe(value);
 });
+
+async function expandPlan(page: Page) {
+  const toggle = page.getByRole('button', { name: /^(Vis|Skjul) planlagte aktiviteter/ });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
 
 async function openedPlan(page: Page, context: BrowserContext) {
   await login(page); const draft = await seed(page, context, 'trip');
@@ -262,7 +271,7 @@ for (const reply of ['html', 'html404', 'wrong', 'network', 'unsent']) test(`pla
   await expect(page.getByLabel('Vognløp', { exact: true })).toBeDisabled();
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   page.once('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.dismiss(); });
-  await page.getByRole('link', { name: 'Åpne fiktiv demo', exact: true }).click();
+  await attemptLinkNavigation(page);
   await page.unroute('**:8001/workdays/*/delete');
   if (reply === 'wrong' || reply === 'unsent') {
     if (reply === 'unsent') {
@@ -308,6 +317,7 @@ test('review fix preserves later-page discovery after deleting the last first-pa
   await expect(page.getByRole('status', { name: 'Bekreftelsesstatus' })).toContainText('Den bekreftede planen er slettet.');
   await preparation(page); await page.getByRole('button', { name: 'Last flere planer', exact: true }).click();
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2032-02-03 · versjon 1', exact: true }).click();
+  await expandPlan(page);
   await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true }).getByRole('region', { name: 'Dagsoversikt', exact: true }).getByText('2032-02-03', { exact: true })).toBeVisible();
   expect(cursor).toBe(plan.id);
 });
@@ -324,7 +334,8 @@ for (const status of [404, 410]) test(`review fix clears only the denied same-ID
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2032-02-03 · versjon 1', exact: true }).click();
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Bekreftelsesstatus' })).toHaveText('Tilgangen ble avvist eller fristen er utløpt.');
-  await planScreen(page); await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true }).getByRole('region', { name: 'Dagsoversikt', exact: true }).getByText('2032-02-03', { exact: true })).toBeVisible();
+  await planScreen(page); await expandPlan(page);
+  await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true }).getByRole('region', { name: 'Dagsoversikt', exact: true }).getByText('2032-02-03', { exact: true })).toBeVisible();
 });
 
 for (const held of ['deletion', 'read']) test(`review fix expiry clears busy and leave locks during held ${held}`, async ({ page, context }) => {
@@ -387,7 +398,7 @@ for (const reply of ['failed', 'malformed', 'mismatched', 'delayed']) test(`revi
     await expect(page.getByRole('button', { includeHidden: true, name: 'Oppdater planlisten', exact: true })).toBeDisabled();
     await expect(page.getByLabel('Vognløp', { exact: true })).toBeDisabled();
     expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
-    page.once('dialog', dialog => dialog.dismiss()); await page.getByRole('link', { name: 'Åpne fiktiv demo', exact: true }).click();
+    page.once('dialog', dialog => dialog.dismiss()); await attemptLinkNavigation(page);
     if (reply === 'delayed') release();
     else {
       await page.unroute('**:8001/workday-deletions/*');
@@ -415,7 +426,7 @@ test('saved revision review cancels unchanged, editing invalidates, unknowns and
   await page.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true }).click();
   const plan = page.getByRole('region', { name: 'Bekreftet plan', exact: true });
   await expect(plan).toBeVisible();
-  await expect(plan.getByRole('heading', { name: 'Bekreftet plan · versjon 2' })).toBeVisible();
+  await expect(plan.getByText('Bekreftet plan · 2031-01-02 · versjon 2', { exact: true })).toBeVisible();
   await plan.getByText('Godtatte ukjente fakta', { exact: true }).click();
   await expect(plan.getByText('Buss/vogn er ukjent.', { exact: true })).toHaveCount(0);
   await expect(plan.getByText(/from_place|source_start|operation_id/)).toHaveCount(0);
@@ -457,7 +468,7 @@ test('accepted confirmation with invalid reply stays uncertain and resolves thro
   await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   page.once('dialog', async dialog => { expect(dialog.type()).toBe('confirm'); await dialog.dismiss(); });
-  await page.getByRole('link', { name: 'Åpne fiktiv demo', exact: true }).click();
+  await attemptLinkNavigation(page);
   await expect(page).toHaveURL(/\/private$/);
   await expect(page.getByRole('button', { name: 'Kontroller bekreftelsen', exact: true })).toBeEnabled();
   // The accepted snapshot/operation can outlive the source's seven-day clock.
@@ -474,7 +485,7 @@ test('accepted confirmation with invalid reply stays uncertain and resolves thro
 
 for (const [classification, label] of [['Instruktør', 'Instruktør'], ['Sign-on', 'Oppmøte']]) test(`advertised ${classification} classification preserves source facts and accepted plans refresh discovery`, async ({ page, context }) => {
   await login(page); const draft = await seed(page, context, 'Fiktiv ukjent type'); await review(page);
-  await page.getByRole('combobox').selectOption({ label });
+  await page.getByRole('combobox', { name: /Klassifisering aktivitet/ }).selectOption({ label });
   for (const box of await page.getByRole('region', { name: 'Gjennomgått versjon' }).getByRole('checkbox').all()) await box.check();
   await page.getByRole('button', { name: 'Bekreft gjennomgått plan', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true })).toBeVisible();
@@ -483,6 +494,7 @@ for (const [classification, label] of [['Instruktør', 'Instruktør'], ['Sign-on
   const plan = await (await context.request.get(API + '/workdays/' + plans.workdays[0].id)).json();
   expect(plan.draft).toEqual(draft.draft);
   expect(plan.classifications).toEqual({ [draft.draft.activities[0].id]: classification });
+  await expandPlan(page);
   const day = page.getByRole('region', { name: 'Dagsoversikt', exact: true });
   for (const reopened of [false, true]) {
     if (reopened) { await preparation(page); await planScreen(page); await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); }
@@ -532,7 +544,8 @@ test('two-page discovery retains earlier summaries and reopens a later-page plan
   expect(cursors).toEqual([first.id]);
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2032-02-03 · versjon 1', exact: true }).click();
   const reopened = page.getByRole('region', { name: 'Bekreftet plan', exact: true });
-  await expect(reopened).toBeVisible(); await expect(reopened.getByRole('region', { name: 'Dagsoversikt', exact: true }).getByText('2032-02-03', { exact: true })).toBeVisible();
+  await expect(reopened).toBeVisible(); await expandPlan(page);
+  await expect(reopened.getByRole('region', { name: 'Dagsoversikt', exact: true }).getByText('2032-02-03', { exact: true })).toBeVisible();
 });
 
 test('corrected imported draft retains readable original source facts in review and reopened plan', async ({ page, context }) => {
@@ -555,6 +568,7 @@ test('corrected imported draft retains readable original source facts in review 
   const confirmed = page.getByRole('region', { name: 'Bekreftet plan', exact: true });
   await expect(confirmed).toBeVisible(); await planScreen(page); await page.getByRole('button', { name: 'Lukk planen', exact: true }).click();
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
+  await expandPlan(page);
   const row = confirmed.getByRole('region', { name: 'Dagsoversikt', exact: true }).locator(`[data-activity-id="${draft.draft.activities[0].id}"]`);
   await row.getByText('Kilde og rettelser · aktivitet 1', { exact: true }).click();
   await expect(row.getByText('Fra sted · rettet', { exact: true })).toBeVisible();

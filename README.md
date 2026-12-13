@@ -2,6 +2,8 @@
 
 Bussassistenten importerer skiftplaner fra tekst-PDF og lar sjåføren kontrollere, lagre og åpne dem igjen. Etter bekreftet skiftstart viser kjørevisningen pågående aktivitet, holdeplassprogresjon, trafikkavvik for turen og gjeldende fartsgrense med forvarsel der datagrunnlaget støtter det.
 
+**Til faglærer.** Den lokale prøven krever **ingen eksterne API-nøkler**, feltserver eller Cloudflare. Oppstarten lager en lokal databasenøkkel. Du velger selv passord for prøvebrukeren. Bruk anonymiserte eller fiktive filer. Se [krav, storyer og tester](docs/submission/traceability.md), [kjente begrensninger](docs/submission/known-issues.md) og [eksempler på KI-beslutninger](docs/submission/ai-reflection.md). Den personlige refleksjonsrapporten leveres separat i WISEflow.
+
 ## Kjør lokalt
 
 Oppskriften er for Windows med Git, PowerShell 7.2 eller nyere, Node.js 24 med npm og Docker Desktop med Compose v2 og Linux-containere. Start Docker Desktop og sjekk at `docker info` viser en Linux-server. Portene 19661–19663 må være ledige ved første oppstart. GitHub-kloning, første bygg av containerne og npm-installasjonen trenger internett.
@@ -43,6 +45,8 @@ docker compose -p ibe160-v2-owner -f compose.v2.yaml exec private-api python -m 
 4. I **Dagen din** fyller du inn **Fysisk buss**, for eksempel `1270`, og velger **Lagre fysisk buss**. Velg **Start skift** og **Bekreft skiftstart**. Faktisk skiftstart registreres hos den lokale serveren.
 5. Første kjøreetappe er tomkjøring fra Garasje Gimle til Solligården kl. 06.59. Velg **Åpne tur**, og velg **Avslutt tur** når du har kommet fram. Deretter viser kjørevisningen linje 28 fra Solligården kl. 07.25. Velg **Klar på første stopp**. De neste to stoppene i den lokale demonstrasjonsruta er Forsvarsmuseet og Durmålselva. **Til Dagen din** og **Gjenoppta kjøring** lar deg bytte visning mens skiftet fortsetter.
 
+Åpne **Vis planlagte aktiviteter** og velg en annen rad. Vent på lagringsbekreftelsen og last inn siden på nytt. Kontroller valget på den samme planen. Dette valget fullfører ingen aktivitet og bytter ikke aktiv kjøretur. Avsluttede skift og utløpte eller manuelt avsluttede avvik finner du under **Historikk** i sidemenyen innen lagringsfristen.
+
 Konto, PDF og lagring kjører på din egen PC. For synlig kjøreprøve med styrt nettleserklokke og sammenhengende simulert GPS, kjør denne kommandoen fra repoets rot mens appen kjører. Prøven bruker Microsoft Edge på Windows.
 
 ```powershell
@@ -82,7 +86,20 @@ pwsh -NoProfile -File scripts/v2-local.ps1 @prove
 
 Åpne `http://127.0.0.1:19711/private`. Bruk `ibe160-v210-faglaerer` som prosjektnavn i kataloglastingen, kontokommandoen, tjenestestatus og de valgfrie importene. Start desktopprøven med den lokale adressen som argument. Helseadressene bruker port 19712 og 19713. Bruk samme utsjekk og de samme argumentene for å starte igjen, og legg til `-Stop` for å stoppe. Det nye prosjektnavnet gir egne Docker-volumer, eget nettverk og egen databasenøkkelfil.
 
+## Automatiske kontroller
+
+Kjør fra repoets rot i den andre terminalen etter oppstart. Bytt prosjektnavnet i Docker-kommandoen hvis du bruker alternativ oppstart. Dette utvalget prøver bevegelse, holdeplassprogresjon, fartsgrenser, PDF mot fasit og avviksregler uten å endre skift. Oppstartsskriptet kjører også TypeScript-kontroll og produksjonsbygg.
+
+```powershell
+npm --prefix frontend run test:v2-motion
+docker compose -p ibe160-v2-owner -f compose.v2.yaml exec -T private-api python -m pytest -q tests/test_pdf_import.py tests/test_automatic_notice_rules.py
+```
+
+Forvent null feil. Kjør øvrige integrasjonsprøver med egne testvolumer og syntetiske kontoer. Bruk aldri et eksisterende arbeidsmiljø til disse prøvene.
+
 ## Datagrunnlag lokalt
+
+Eksempelkatalogen følger med prosjektet. Den lokale demonstrasjonen av linje 28 trenger ingen direkteoppslag hos dataleverandørene. Ferske eksterne data forutsetter nettilgang fra API-containeren og tilgjengelige kilder. Entur (NeTEx, NSR og SIRI-SX) og NVDB bruker klientidentifikasjon. MET Norway leverer vær for Tromsø via Locationforecast med identifiserende User-Agent og mellomlagring. Klientidentifikasjonen følger koden. I Owner-modus er automatisk avviksinnhenting aktivert både på 19661 og alternative porter som 19711. Testmodus slår den av. Kontroller kilde og tidspunkt før du tolker et tomt resultat.
 
 | Funksjon | Tilgjengelig lokalt |
 | --- | --- |
@@ -105,7 +122,7 @@ docker compose @lokal cp deploy/ubuntu/public_route_download.py private-api:/tmp
 docker compose @lokal exec -T private-api sh -ec 'arkiv=$(mktemp); trap "rm -f $arkiv" EXIT; python /tmp/ibe160-public-route-download.py > "$arkiv"; python -m app.route_catalogue --bundle-stdin --publish --from-date "$1" --through-date "$1" < "$arkiv"' sh $dag
 ```
 
-Et vellykket resultat viser avgangstall for de 21 linjene. Åpne **Dagen din** og velg **Finn avgang i Tromsø**, velg driftsdato og linje, og trykk **Hent avganger**. I det frosne feltgrunnlaget for 30.11.2026 hadde linje 28 125 avganger, blant dem **10.05 Solligården → Hamna skole øst** med 38 stopp. Ved senere prøving bytter du til en aktuell driftsdato. Entur fjerner eldre avganger fra det løpende uttrekket. [Datakilder og feltoppskrift](docs/v2-field-trial.md).
+Et vellykket resultat viser avgangstall for dagens 23 linjer, inkludert 413 og 550. Åpne **Dagen din** og velg **Finn avgang i Tromsø**, velg driftsdato og linje, og trykk **Hent avganger**. I det frosne feltgrunnlaget for 30.11.2026 hadde linje 28 125 avganger, blant dem **10.05 Solligården → Hamna skole øst** med 38 stopp. Ved senere prøving bytter du til en aktuell driftsdato. Entur fjerner eldre avganger fra det løpende uttrekket. [Datakilder og feltoppskrift](docs/v2-field-trial.md).
 
 ### Valgfritt — importer veggrunnlag
 
@@ -123,7 +140,9 @@ Gå til **Dagen din**. Trykk **Åpne vegområde og GPS-fart**, og trykk **Start 
 
 ## Versjoner og feltprøver
 
-v2.0.1 ble rullet ut på Ubuntu som testkandidat uten egen tag eller GitHub Release. Plattformrettelsen er videreført i v2.1.0-kandidaten. Den automatiserte katalogkontrollen kvalifiserte 7 280 tidligere uavklarte stoppforekomster på sju plattformer. Tidligere kvalifiserte forekomster beholdt riktig plattform og koordinater. Velg og lagre en allerede lagret avgang på nytt for å bruke den nye plattformkoblingen. Fysisk GPS og faktisk progresjon på bussen gjenstår. [Testrapport og feltoppskrift](docs/v2-field-trial.md#holdeplassprogresjon-i-feltkatalogen).
+Git-taggen `v2.1.0` viser en tidligere versjon. Senere feltrettelser og sluttkontrollen på vei mot v2.1.1 identifiseres med Git-commit. Eldre rapporter med 21 linjer beskriver katalogen før 413 og 550 ble lagt til.
+
+v2.0.1 ble rullet ut på Ubuntu som testkandidat uten egen tag eller GitHub Release. Plattformrettelsen er videreført i v2.1.0-kandidaten. Den automatiserte katalogkontrollen kvalifiserte 7 280 tidligere uavklarte stoppforekomster på sju plattformer. Tidligere kvalifiserte forekomster beholdt riktig plattform og koordinater. Velg og lagre en allerede lagret avgang på nytt for å bruke den nye plattformkoblingen. Den automatiserte plattformkontrollen alene dokumenterer ikke fysisk GPS på bussen. [Testrapport og feltoppskrift](docs/v2-field-trial.md#holdeplassprogresjon-i-feltkatalogen).
 
 ## Innlevering og dokumentasjon
 

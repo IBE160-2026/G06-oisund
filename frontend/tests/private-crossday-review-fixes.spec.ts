@@ -57,6 +57,7 @@ test('more than 200 retained legacy incidents remain completely maintainable and
   await detail.getByRole('button', { name: /^Rediger / }).click(); await page.getByLabel('Tittel', { exact: true }).fill('Maintained legacy incident');
   await page.getByRole('button', { name: 'Lagre avvik', exact: true }).click(); await expect(status(page)).toHaveText('Avviket er lagret.');
   await expect(page.locator('.notice-list summary')).toHaveCount(250);
+  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await page.getByRole('button', { name: 'Les avvik for linjer og datoer', exact: true }).click();
   const reader = page.getByRole('region', { name: 'Avvik for linjer og datoer', exact: true });
   await expect(reader.locator('summary')).toHaveCount(250); await expect(reader).toContainText('uten eksakt samsvar: 250');
@@ -119,5 +120,5 @@ test('retained reader does not hide preparation editor or account maintenance af
   await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
   await open(page); await expect(page.getByRole('heading', { name: 'Manuelt vedlikeholdte avvik', exact: true })).toBeVisible(); await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor'); await expect(page.getByRole('heading', { name: 'Nytt manuelt utkast', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click(); await expect(reader).toBeVisible(); await expect(reader.getByLabel('Bekreftet linje', { exact: true })).toHaveValue('20');
+  await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan'); await expect(reader).toBeVisible(); await expect(reader.getByLabel('Bekreftet linje', { exact: true })).toHaveValue('20');
 });

@@ -1,3 +1,4 @@
+import { inspectActivity } from './private-activity-helpers';
 import { test, expect, openedPlan, API, post, randomUUID, beforeUnload, setup, activityStatus, shiftStatus, activityScreen, python } from './private-activity-helpers';
 import { editor } from './private-screen-helpers';
 setup();
@@ -6,9 +7,9 @@ async function uncertainCommand(page: any, context: any, resource: 'selection' |
   const { plan } = await openedPlan(page, context);
   if (resource === 'outcome') {
     await page.getByRole('button', { name: 'Start skift', exact: true }).click();
-    await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+    await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
     await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
-    await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+    await inspectActivity(page, 1);
     await activityScreen(page);
   }
   const path = '/workdays/' + plan.id + '/' + resource;
@@ -24,8 +25,8 @@ async function uncertainCommand(page: any, context: any, resource: 'selection' |
     await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('interrupted');
     await page.getByRole('button', { name: 'Lagre aktivitetsstatus', exact: true }).click();
   } else {
-    await page.getByRole('button', { name: resource === 'selection' ? 'Velg aktivitet 1' : 'Start skift', exact: true }).click();
-    if (resource === 'start') await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+    if (resource === 'selection') await inspectActivity(page, 1); else await page.getByRole('button', { name: 'Start skift', exact: true }).click();
+    if (resource === 'start') await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   }
   const check = page.getByRole('button', { name: { selection: 'Kontroller aktivitetsvalget', start: 'Kontroller skiftstarten', 'physical-bus': 'Kontroller busslagringen', outcome: 'Kontroller aktivitetsstatusen' }[resource], exact: true });
   await expect(check).toBeEnabled();
@@ -42,8 +43,8 @@ for (const resource of ['selection', 'start']) for (const automaticRead of ['fai
     writes++; return route.fulfill({ status: 429, json: { detail: { code: resource + '_receipt_capacity', message: 'For mange lagringsforsøk. Vent til tidligere planer utløper.' } } });
   });
   if (resource === 'start') await page.route('**:8001' + read, route => failCurrent ? route.fulfill({ status: 503, json: { detail: 'Tjenesten er utilgjengelig.' } }) : route.continue());
-  await page.getByRole('button', { name: resource === 'selection' ? 'Velg aktivitet 1' : 'Start skift', exact: true }).click();
-  if (resource === 'start') await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+  if (resource === 'selection') await inspectActivity(page, 1); else await page.getByRole('button', { name: 'Start skift', exact: true }).click();
+  if (resource === 'start') await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   const status = resource === 'selection' ? activityStatus(page) : shiftStatus(page);
   await expect(status).toContainText('avvist');
   await expect(page.getByRole('button', { name: resource === 'selection' ? 'Kontroller aktivitetsvalget' : 'Kontroller skiftstarten', exact: true })).toHaveCount(0);
@@ -76,8 +77,8 @@ for (const resource of ['selection', 'start']) for (const refusal of [429, 409])
     if (route.request().method() !== 'POST') return route.continue();
     writes++; original = route.request().postDataJSON(); await route.fetch(); await route.abort();
   });
-  await page.getByRole('button', { name: resource === 'selection' ? 'Velg aktivitet 1' : 'Start skift', exact: true }).click();
-  if (resource === 'start') await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+  if (resource === 'selection') await inspectActivity(page, 1); else await page.getByRole('button', { name: 'Start skift', exact: true }).click();
+  if (resource === 'start') await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   const check = page.getByRole('button', { name: resource === 'selection' ? 'Kontroller aktivitetsvalget' : 'Kontroller skiftstarten', exact: true });
   await expect(check).toBeEnabled();
   const lookupPath = '/workday-' + resource + '-operations/' + original.operation_id;
@@ -151,7 +152,7 @@ test('D1 explicit abandonment checks disappearance and preserves account notices
   await post(context, '/notices', { operation_id: (await post(context, '/notice-operations', {})).operation_id, expected_revision: 0,
     content: { title: 'Independent retained notice', line_scope: 'all', line_tags: [], source_updated_at: null, valid_from: null, valid_until: '2031-01-04T23:59:59+01:00', source_url: null } });
   await page.route('**:8001' + path, async route => { if (route.request().method() !== 'POST') return route.continue(); writes++; original = route.request().postDataJSON(); await route.fetch(); await route.abort(); });
-  await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  await inspectActivity(page, 1);
   await expect(page.getByRole('button', { name: 'Kontroller aktivitetsvalget', exact: true })).toBeEnabled();
   const abandon = page.getByRole('button', { name: 'Oppgi uavklart forsøk og lukk planen', exact: true });
   let prematureDialogs = 0;

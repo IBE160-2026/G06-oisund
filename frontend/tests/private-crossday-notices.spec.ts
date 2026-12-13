@@ -1,4 +1,4 @@
-import { test, expect, openedPlan, post, API, setup, python, randomUUID, beforeUnload, relativeInstants } from './private-activity-helpers';
+import { activityPicker, expandActivities, test, expect, openedPlan, post, API, setup, python, randomUUID, beforeUnload, relativeInstants } from './private-activity-helpers';
 import { writeFileSync } from 'node:fs';
 setup();
 const management = (page: any) => page.getByRole('region', { name: 'Avviksvedlikehold', exact: true });
@@ -22,7 +22,7 @@ async function navigateSecond(page: any) {
   await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
   await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne plan 2031-01-03 · versjon 1', exact: true }).click();
-  await expect(page.getByText('Ingen aktivitet valgt', { exact: true })).toBeVisible();
+  await expandActivities(page); await expect(activityPicker(page)).toHaveValue('');
 }
 
 test('one account incident appears on two days and survives original parent purge', async ({ page, context }) => {
@@ -49,6 +49,7 @@ test('one account incident appears on two days and survives original parent purg
     expect(shared.expires_at).toBe('2031-01-12T22:59:59Z'); expect(shared.checked_revision).toBe(2); expect(shared.revision).toBe(3);
   }
   expect((await (await context.request.get(API + '/notices')).json()).notices).toHaveLength(1);
+  await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await page.getByRole('button', { name: 'Les avvik for linjer og datoer', exact: true }).click();
   python(`with database() as conn:\n conn.execute('DELETE FROM workdays WHERE id=%s', (${JSON.stringify(a.id)},))\n`);
   await reader.getByRole('button', { name: 'Hent avvik på nytt', exact: true }).click(); await expect(reader.locator('summary')).toHaveCount(1);

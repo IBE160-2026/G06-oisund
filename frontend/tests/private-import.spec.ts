@@ -148,8 +148,7 @@ for (const width of [768, 1440]) test(`corrections structure legacy duties cance
       await control.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
       await expect(control).toBeFocused();
       await expect(control).toHaveCSS('outline-width', '3px');
-      const lightPanel = await control.evaluate(element => !!element.closest('.import-warning, .current-unknown'));
-      await expect(control).toHaveCSS('outline-color', night && !lightPanel ? 'rgb(255, 227, 155)' : 'rgb(0, 0, 0)');
+      await expect(control).toHaveCSS('outline-color', night ? 'rgb(149, 189, 236)' : 'rgb(0, 0, 0)');
     }
   }
   if (width === 1440) await page.getByRole('button', { name: 'Nattmodus' }).click();
@@ -222,7 +221,10 @@ for (const number of [8, 9]) test(`approved example ${number} preserves work and
   await page.getByRole('button', { name: new RegExp(`Åpne 2030-01-${number === 8 ? '10' : '14'}`) }).first().click();
   await checkEditor();
   expect(await (await page.request.get('http://127.0.0.1:8001/drafts/' + saved.id)).json()).toEqual(saved);
-  await page.getByRole('group', { name: `Aktivitet ${number === 8 ? 22 : 2}`, exact: true }).screenshot({ path: `../docs/evidence/11-2-regression-10-1-example-${number}-activity.png` });
+  const ordinal = number === 8 ? 22 : 2;
+  const group = page.getByRole('group', { name: `Aktivitet ${ordinal}`, exact: true });
+  if (!await group.isVisible()) await page.locator('.draft-activity-index button').nth(ordinal - 1).click();
+  await group.screenshot({ path: `../docs/evidence/11-2-regression-10-1-example-${number}-activity.png` });
 });
 for (const width of [768, 1440]) test(`keyboard review separate adoption save recovery reopen at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1100 });

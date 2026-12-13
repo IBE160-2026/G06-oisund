@@ -58,9 +58,9 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     const roadPoint = (east: number, north = 0) =>
       [18.95 + east / (degree * Math.cos(latitude * Math.PI / 180)), latitude + north / degree] as const;
     const callPositions = [[0, 0], [795, 0]] as const;
-    const passengerPath = callPositions.map(point => [...roadPoint(...point)].reverse());
+    const passengerPath = callPositions.map(point => [...roadPoint(point[0], point[1])].reverse());
     const calls = callPositions.map((point, index) => {
-      const [longitude, latitude] = roadPoint(...point);
+      const [longitude, latitude] = roadPoint(point[0], point[1]);
       return {
         name: index ? 'Neste feltstopp' : 'Første feltstopp', position: index + 1, occurrence_id: 'warning-' + index,
         quay_id: 'NSR:Quay:' + (90 + index), stop_place_id: 'NSR:StopPlace:' + (90 + index),
@@ -142,6 +142,16 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     for (const [width, height] of [[390, 844], [740, 360], [800, 1085], [1085, 800]]) {
       await page.setViewportSize({width, height});
       await expect(warning).toBeVisible();
+      if (width === 740) {
+        const summary = page.locator('.driving-position-diagnostics > summary');
+        await expect(summary).toBeVisible();
+        expect(await summary.evaluate(element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const bounds = range.getBoundingClientRect();
+          return range.getClientRects().length === 1 && bounds.left >= 0 && bounds.right <= innerWidth;
+        })).toBe(true);
+      }
       expect(await warning.evaluate(element => {
         const bounds = element.getBoundingClientRect();
         const parent = element.parentElement!.getBoundingClientRect();
@@ -428,7 +438,7 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
     Object.defineProperty(document, 'visibilityState', {configurable: true, value});
     document.dispatchEvent(new Event('visibilitychange'));
   }, state);
-  const wakeEvents = () => page.evaluate(() => (window as Window & {fieldWakeEvents: string[]}).fieldWakeEvents);
+  const wakeEvents = () => page.evaluate(() => (window as Window & {fieldWakeEvents?: string[]}).fieldWakeEvents);
   await expect.poll(wakeEvents).toContain('request');
   await visibility('hidden');
   const resuming = page.getByRole('main', {name: 'Gjenopptar testtur'});
@@ -444,7 +454,7 @@ test('an untimed trip restores in landscape and finds a later stop without a sto
   tripUnavailable = false;
   await expect(driving).toHaveAttribute('data-test-trip-id', trip.id);
   await expect(page.getByRole('heading', {name: 'Dagen din', exact: true})).toHaveCount(0);
-  await expect.poll(async () => (await wakeEvents()).filter(event => event === 'request').length).toBeGreaterThan(1);
+  await expect.poll(async () => (await wakeEvents())?.filter(event => event === 'request').length).toBeGreaterThan(1);
   await visibility('hidden');
   await expect(driving).toHaveCount(0);
   heldTrip = new Promise(resolve => { permitTrip = resolve; });
@@ -677,7 +687,8 @@ print(json.dumps([plan['id'], [row['id'] for row in value['activities']]]))
   for (const id of activities) await expect(editor.locator('#activity-' + id)).toBeVisible();
 });
 
-test('closing the final deadhead survives a lost response and appears in history', async ({page}) => {
+for (const ending of ['instructor', 'another trip', 'deadhead and sign-off', 'deadhead and instructor']) {
+test('final drive, replay and history with ' + ending, async ({page}) => {
   const account = 'synthetic-field-' + randomBytes(8).toString('hex');
   const password = randomBytes(24).toString('hex');
   const setup = `
@@ -698,7 +709,17 @@ deadhead = {**first, 'id': str(uuid4()), 'type': 'deadhead',
             'start': '2031-01-02T11:00+01:00', 'end': '2031-01-02T12:00+01:00'}
 instructor = {**first, 'id': str(uuid4()), 'type': 'Instruktør',
               'start': '2031-01-02T12:00+01:00', 'end': '2031-01-02T18:00+01:00'}
-value['activities'].extend([deadhead, instructor])
+scenario = ${JSON.stringify(ending)}
+if scenario == 'deadhead and sign-off':
+    deadhead['to_place'] = 'Garasje Gimle'
+    instructor.update(type='Sign-off', end='2031-01-02T12:10+01:00')
+if scenario == 'another trip':
+    deadhead.update(type='trip', start='2031-01-02T18:00+01:00', end='2031-01-02T19:00+01:00')
+    value['activities'].extend([instructor, deadhead])
+else:
+    if scenario != 'instructor':
+        value['activities'].append(deadhead)
+    value['activities'].append(instructor)
 with httpx.Client(base_url=URL) as client:
     assert login(client, ([name], [owner], password)).status_code == 200
     draft, _, decisions = prepare(client, value)
@@ -722,16 +743,26 @@ with httpx.Client(base_url=URL) as client:
   const openTrip = drive.getByRole('button', {name:'Åpne tur', exact:true});
   await openTrip.click();
   const close = drive.getByRole('button', {name:'Avslutt siste tur og lukk skiftet'});
-  await expect(close).toHaveCount(0);
-  await drive.getByRole('button', {name:'Avslutt tur', exact:true}).click();
-  await openTrip.click();
   const path = privateApi + '/workdays/' + workday;
+  const drives = ending === 'instructor' ? [first] : [first, deadhead];
+  const snapshot = async () => (await (await page.request.get(path + '/recap')).json());
+  if (drives.length === 2) {
+    await expect(close).toHaveCount(0);
+    await drive.getByRole('button', {name:'Avslutt tur', exact:true}).click();
+    await openTrip.click();
+    await expect(drive).toHaveAttribute('data-activity-id', deadhead);
+    const afterFirst = await snapshot();
+    expect(afterFirst.lifecycle.state).toBe('active');
+    expect(afterFirst.outcomes.revision).toBe(1);
+    expect(afterFirst.outcomes.outcomes).toContainEqual({activity_id: instructor, outcome: 'unregistered'});
+  }
   await expect(close).toBeVisible();
   page.once('dialog', dialog => dialog.dismiss());
   await close.click();
   expect((await (await page.request.get(path + '/recap')).json()).lifecycle.state).toBe('active');
-  let dropped = false;
+  let dropped = false, attempts = 0;
   await page.route(path + '/driving-trip/finish', async route => {
+    attempts++;
     if (dropped) return route.continue();
     const response = await route.fetch();
     expect(response.ok()).toBe(true);
@@ -739,20 +770,32 @@ with httpx.Client(base_url=URL) as client:
     await route.abort();
   });
   page.once('dialog', dialog => dialog.accept());
-  await close.click();
+  await close.dblclick();
   await expect.poll(() => dropped).toBe(true);
   await expect(drive.getByText(/Avslutningen er uavklart/)).toBeVisible();
+  expect(attempts).toBe(1);
   page.once('dialog', dialog => dialog.accept());
   await close.click();
   await expect(drive).toHaveCount(0);
   const recap = await (await page.request.get(path + '/recap')).json();
   expect(recap.lifecycle.state).toBe('ended');
-  expect(recap.outcomes.revision).toBe(2);
+  expect(recap.outcomes.revision).toBe(drives.length);
   expect(recap.outcomes.outcomes).toEqual(expect.arrayContaining([
-    expect.objectContaining({activity_id:first, outcome:'completed'}),
-    expect.objectContaining({activity_id:deadhead, outcome:'completed'}),
+    ...drives.map(activity_id => expect.objectContaining({activity_id, outcome:'completed'})),
     expect.objectContaining({activity_id:instructor, outcome:'unregistered'}),
   ]));
+  const recorded = JSON.parse(execFileSync('docker', ['exec', '-i', project + '-private-api-1', 'python', '-'], {
+    encoding:'utf8', input: `
+import json
+from app.private_storage import database
+from app.auth import require_synthetic_accounts
+with database() as conn:
+    require_synthetic_accounts(conn)
+    rows = conn.execute('SELECT activity_id::text, outcome FROM workday_outcomes WHERE workday_id=%s', (${JSON.stringify(workday)},)).fetchall()
+    print(json.dumps(rows))
+`}));
+  expect(recorded).toHaveLength(drives.length);
+  expect(recorded).toEqual(expect.arrayContaining(drives.map(activity_id => ({activity_id, outcome: 'completed'}))));
   await workspace.selectOption('upload');
   await expect(openPlan).toHaveCount(0);
   await workspace.selectOption('history');
@@ -761,6 +804,8 @@ with httpx.Client(base_url=URL) as client:
   await expect(page.getByRole('heading', {name:'Skift avsluttet'})).toBeVisible();
   await expect(page.getByRole('button', {name:'Gjenoppta kjøring'})).toHaveCount(0);
 });
+
+}
 
 test('an ended manual notice is read-only in workspace history after a reload', async ({page}) => {
   const account = 'synthetic-field-' + randomBytes(8).toString('hex');

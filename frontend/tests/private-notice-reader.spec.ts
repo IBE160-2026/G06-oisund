@@ -1,3 +1,4 @@
+import { inspectActivity } from './private-activity-helpers';
 import { test, expect, openedPlan, API, post, randomUUID, setup, beforeUnload, python, account } from './private-activity-helpers';
 import { writeFileSync } from 'node:fs';
 setup();
@@ -105,7 +106,7 @@ for (const contradiction of ['empty-selected', 'requested-line-absent', 'extra-m
 });
 
 test('dirty editor and chosen activity survive reader navigation', async ({ page, context }) => {
-  const { plan } = await openedPlan(page, context); await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+  const { plan } = await openedPlan(page, context); await inspectActivity(page, 1);
   await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click();
   await page.getByRole('button', { name: 'Registrer avvik', exact: true }).click(); await page.getByLabel('Tittel', { exact: true }).fill('Unchanged proposal');
   await open(page); await region(page).getByRole('button', { name: 'Til avviksvedlikehold', exact: true }).click();
@@ -118,7 +119,7 @@ test('zero matching differs from zero stored and terminal reader remains read on
   await expect(region(page)).toContainText('Ingen lagrede avvik samsvarer med valget.');
   await region(page).getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
   await seed(context, plan, 'All lines', { line_scope: 'all', line_tags: [] });
-  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
   await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
   await page.getByRole('button', { name: 'Lukk planen', exact: true }).click(); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeVisible();

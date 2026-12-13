@@ -1,4 +1,4 @@
-import { test, expect, openedPlan, API, python, setup, activityScreen, dayScreen, post, randomUUID } from './private-activity-helpers';
+import { activityPicker, expandActivities, test, expect, openedPlan, API, python, setup, activityScreen, dayScreen, post, randomUUID } from './private-activity-helpers';
 
 setup();
 
@@ -39,7 +39,7 @@ test('normal private view preserves activity and manual input and recovers a los
   controlledSource('seed');
   try {
     const { plan } = await openedPlan(page, context);
-    await page.getByRole('button', { name: 'Velg aktivitet 1', exact: true }).click();
+    await activityPicker(page).selectOption({ index: 1 });
     await activityScreen(page);
     await dayScreen(page);
     await page.getByRole('button', { name: 'Manuelt vedlikeholdte avvik', exact: true }).click();

@@ -72,25 +72,32 @@ export async function openedPlan(page: Page, context: BrowserContext, single = f
   const plan = await post(context, '/drafts/' + draft.id + '/confirm', { operation_id: review.operation_id, expected_revision: 1, acknowledgements: review.unknowns.filter((item: any) => { const activity = content.activities.find(a => item.id.startsWith(a.id + ':')); return activity && (decided[activity.id] ?? activity.type) === 'trip'; }).map((item: any) => item.id), classifications: decided });
   await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await page.getByRole('button', { name: `Åpne plan ${content.service_date} · versjon 1`, exact: true }).click();
-  await expect(page.getByText('Ingen aktivitet valgt', { exact: true })).toBeVisible();
+  await expandActivities(page);
+  await expect(activityPicker(page)).toHaveValue('');
   await expect(page.getByText('Ikke startet', { exact: true })).toBeVisible();
   return { draft, plan, activities };
 }
-export const selected = (page: Page) => page.locator('.selected-activity');
+export const selected = (page: Page) => page.getByRole('region', { name: 'Åpnet aktivitet', exact: true });
 export const activityStatus = (page: Page) => page.getByRole('status', { name: 'Aktivitetsvalgstatus' });
 export const shiftStatus = (page: Page) => page.getByRole('status', { name: 'Skiftstatus' });
 export const beforeUnload = (page: Page) => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
 export async function dayScreen(page: Page) { if (await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).isVisible()) await page.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click(); }
+export const activityPicker = (page: Page) => page.getByRole('combobox', { name: 'Åpne aktivitet', exact: true });
+export async function expandActivities(page: Page) {
+  const toggle = page.getByRole('button', { name: /^(Vis|Skjul) planlagte aktiviteter/ });
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await expect(activityPicker(page)).toBeEnabled();
+}
 export async function activityScreen(page: Page) {
-  const open = page.getByRole('button', { name: 'Åpne valgt aktivitet', exact: true });
-  // Acknowledged selection can auto-open between seeing this button and clicking
-  // it. Retry that harmless view transition, but always require actual details.
-  await expect(async () => {
-    if (!await selected(page).isVisible()) await open.click({ timeout: 500 });
-    await expect(selected(page)).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 5000, intervals: [100, 250, 500] });
+  await expandActivities(page);
+  await expect(selected(page)).toBeVisible();
+  await expect(activityStatus(page)).toHaveText(/Aktivitetsvalget er lagret|Lagret aktivitetsvalg er lastet inn|Lagret status er hentet/);
 }
 export async function reopen(page: Page) {
   await page.getByRole('button', { name: 'Lukk planen', exact: true }).click();
   await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click();
+}
+export async function inspectActivity(page: Page, ordinal: number) {
+  await expandActivities(page);
+  await activityPicker(page).selectOption({ index: ordinal });
 }

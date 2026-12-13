@@ -381,7 +381,8 @@ test('a short part can warn from the preceding same-limit link and cannot qualif
   const next = {...edge('new', 'c', 'd', 314, 600, 60, []), splitStart: true as const};
   const engine = new RoadLimits(fieldArea([upstream, short, next]));
   assert.deepEqual(path(engine, [210, 225, 240]).next, {id: 'c:short:new', kmh: 60, metres: 70});
-  assert.notEqual(path(engine, [284, 299, 306, 320], 3000).current.kmh, 60);
+  const before = path(engine, [284, 299, 306, 320], 3000).current;
+  assert.notEqual('kmh' in before ? before.kmh : undefined, 60);
   assert.deepEqual(path(engine, [337, 352, 367], 7000).current, {kmh: 60});
 });
 

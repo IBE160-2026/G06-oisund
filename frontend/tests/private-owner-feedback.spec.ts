@@ -1,3 +1,4 @@
+import { inspectActivity, expandActivities, activityPicker } from './private-activity-helpers';
 import { test, expect, openedPlan, API, selected, shiftStatus, beforeUnload, setup, dayScreen, activityScreen, post, randomUUID } from './private-activity-helpers';
 import { writeFileSync } from 'node:fs';
 setup();
@@ -10,26 +11,26 @@ async function tabTo(page: any, target: any, direction = 'Tab') {
 }
 async function keyboardActivate(page: any, target: any) { await tabTo(page, target); await page.keyboard.press('Enter'); }
 async function current(context: any, id: string) { return (await context.request.get(API + '/workdays/' + id + '/recap')).json(); }
-async function choose(page: any) { await button(page, 'Velg aktivitet 1').click(); await activityScreen(page); }
+async function choose(page: any) { await inspectActivity(page, 1); await activityScreen(page); }
 
 for (const action of ['Avslutt skift', 'Avbryt skift']) test(`activity keyboard confirmed Start cancel status save and ${action} cancel confirm`, async ({ page, context }) => {
   const { plan, activities } = await openedPlan(page, context);
   const counts: Record<string, number> = { selection: 0, start: 0, outcome: 0, close: 0 };
   page.on('request', request => { if (request.method() === 'POST') for (const key of Object.keys(counts)) if (request.url() === API + '/workdays/' + plan.id + '/' + key) counts[key]++; });
-  await keyboardActivate(page, button(page, 'Velg aktivitet 1')); await expect(selected(page)).toBeVisible();
+  await expandActivities(page); await activityPicker(page).focus(); await page.keyboard.press('ArrowDown'); await expect(selected(page)).toBeVisible();
   await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[0].id);
   await expect(page.locator('.private-shift-start')).toHaveCount(1);
-  await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await expect(page.getByLabel('Manuell aktivitetsstatus', { exact: true })).toHaveCount(0);
   const start = button(page, 'Start skift'); await keyboardActivate(page, start);
   await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
-  await expect(selected(page)).toBeHidden(); expect(counts.start).toBe(0);
-  await page.keyboard.press('Tab'); await expect(button(page, 'Bekreft skiftstart')).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Bekreft skiftstart' })).toBeVisible(); expect(counts.start).toBe(0);
+  await tabTo(page, button(page, 'Buss ikke tildelt ennå'), 'Tab'); await expect(button(page, 'Buss ikke tildelt ennå')).toBeFocused();
   await page.keyboard.press('Tab'); await expect(button(page, 'Tilbake uten å starte')).toBeFocused(); await page.keyboard.press('Enter');
   await expect(start).toBeFocused(); await expect(selected(page)).toHaveAttribute('data-selected-activity-id', activities[0].id);
   expect((await current(context, plan.id)).lifecycle.state).toBe('confirmed'); expect(counts.start).toBe(0);
   await page.keyboard.press('Enter'); await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab'); await expect(button(page, 'Bekreft skiftstart')).toBeFocused(); await page.keyboard.press('Enter');
+  await tabTo(page, button(page, 'Buss ikke tildelt ennå'), 'Tab'); await expect(button(page, 'Buss ikke tildelt ennå')).toBeFocused(); await page.keyboard.press('Enter');
   await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.'); await expect(selected(page)).toBeVisible();
   expect(counts).toEqual({ selection: 1, start: 1, outcome: 0, close: 0 });
   const firstStart = (await current(context, plan.id)).lifecycle.started_at;
@@ -62,7 +63,7 @@ test('activity pending Start and failed lookup keep one original operation and r
   const { plan, activities } = await openedPlan(page, context); await choose(page);
   const path = '/workdays/' + plan.id + '/start'; let original: any, retry: any, posts = 0;
   await page.route('**:8001' + path, async route => { original = route.request().postDataJSON(); posts++; await route.fetch(); await route.fulfill({ status: 200, contentType: 'text/html', body: '<html>lost</html>' }); });
-  await button(page, 'Start skift').click(); await button(page, 'Bekreft skiftstart').click();
+  await button(page, 'Start skift').click(); await button(page, 'Buss ikke tildelt ennå').click();
   const check = button(page, 'Kontroller skiftstarten'); await expect(check).toBeEnabled();
   await button(page, 'Brukerinnstillinger').click();
   await expect(page.getByLabel('Tilgangsstatus')).toContainText('avklar pågående handlinger');
@@ -89,7 +90,7 @@ test('day bus proposal and unavailable authority cannot be bypassed by activity 
   const { plan } = await openedPlan(page, context); await choose(page); await dayScreen(page);
   const input = page.getByRole('region', { name: 'Fysisk buss', exact: true }).getByLabel('Fysisk buss', { exact: true });
   await input.fill('Preserved bus proposal'); await expect(button(page, 'Start skift')).toBeDisabled();
-  await expect(button(page, 'Åpne valgt aktivitet')).toBeDisabled();
+  await expect(activityPicker(page)).toBeDisabled();
   await button(page, 'Avbryt bussendring').click(); await activityScreen(page);
   await page.route('**:8001/workdays/' + plan.id + '/recap', route => route.fulfill({ status: 503, json: { detail: 'Synthetic unavailable facts' } }));
   await dayScreen(page); await button(page, 'Hent skift og aktivitetsstatus igjen').click();
@@ -104,11 +105,11 @@ test('current terminal refresh during Start review opens authoritative recap wit
   const { plan, activities } = await openedPlan(page, context); await choose(page);
   let starts = 0; page.on('request', request => { if (request.method() === 'POST' && request.url() === API + '/workdays/' + plan.id + '/start') starts++; });
   await button(page, 'Start skift').click(); await expect(page.getByRole('heading', { name: 'Start skiftet?', exact: true })).toBeFocused();
-  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+  await post(context, '/workdays/' + plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: 0, bus_choice: 'unassigned' });
   const terminal = await post(context, '/workdays/' + plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('heading', { name: 'Skift avsluttet', exact: true })).toBeFocused();
-  await expect(button(page, 'Bekreft skiftstart')).toHaveCount(0); expect(starts).toBe(0);
+  await expect(button(page, 'Buss ikke tildelt ennå')).toHaveCount(0); expect(starts).toBe(0);
   expect((await current(context, plan.id)).lifecycle).toEqual(terminal.result);
   expect((await (await context.request.get(API + '/workdays/' + plan.id + '/selection')).json()).activity_id).toBe(activities[0].id);
 });
@@ -128,10 +129,10 @@ for (const width of [768, 1440]) for (const night of [false, true]) test(`activi
   await page.setViewportSize({ width, height: 900 }); await openedPlan(page, context); await choose(page);
   if (night) await button(page, 'Nattmodus').click(); await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
   const suffix = `${width}-${night ? 'night' : 'day'}`, results: any = {};
-  await button(page, 'Start skift').click(); const review = page.getByRole('region', { name: 'Bekreft skiftstart', exact: true });
+  await button(page, 'Start skift').click(); const review = page.getByRole('dialog', { name: 'Bekreft skiftstart', exact: true });
   results.start = await measure(review, button(page, 'Tilbake uten å starte')); await page.screenshot({ path: `../docs/evidence/11-3-feedback-start-${suffix}.png`, fullPage: true });
   await button(page, 'Tilbake uten å starte').click(); await expect(button(page, 'Start skift')).toBeFocused();
-  await button(page, 'Start skift').click(); await button(page, 'Bekreft skiftstart').click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
+  await button(page, 'Start skift').click(); await button(page, 'Buss ikke tildelt ennå').click(); await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
   const choice = page.getByLabel('Manuell aktivitetsstatus', { exact: true }); await choice.selectOption('completed');
   results.activity = await measure(page.getByRole('region', { name: 'Registrert aktivitetsstatus', exact: true }), button(page, 'Lagre aktivitetsstatus'));
   await page.screenshot({ path: `../docs/evidence/11-3-feedback-activity-${suffix}.png`, fullPage: true });

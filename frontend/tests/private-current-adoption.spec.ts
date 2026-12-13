@@ -1,3 +1,4 @@
+import { inspectActivity } from './private-activity-helpers';
 import { test, expect, openedPlan, API, post, randomUUID, setup, beforeUnload } from './private-activity-helpers';
 import type { Page, BrowserContext, Locator } from '@playwright/test';
 
@@ -7,12 +8,13 @@ type Resource = 'bus' | 'selection';
 async function conflicted(page: Page, context: BrowserContext, resource: Resource, advance = true) {
   const { plan, activities } = await openedPlan(page, context);
   const path = '/workdays/' + plan.id + (resource === 'bus' ? '/physical-bus' : '/selection');
-  const scope = page.getByRole('region', { name: resource === 'bus' ? 'Fysisk buss' : 'Aktivitetsvalg', exact: true });
+  const scope = page.getByRole('region', { name: resource === 'bus' ? 'Fysisk buss' : 'Bekreftet plan', exact: true });
   const load = scope.getByRole('button', { name: resource === 'bus' ? 'Last inn lagret buss' : 'Last inn lagret aktivitetsvalg', exact: true });
   const command = (revision: number, third: boolean) => ({ operation_id: randomUUID(), expected_revision: revision, ...(resource === 'bus' ? { physical_bus: third ? 'Synthetic current C' : 'Synthetic comparison B' } : { activity_id: activities[third ? 2 : 0].id }) });
   if (resource === 'bus') await scope.getByLabel('Fysisk buss', { exact: true }).fill('Synthetic local proposal A');
   const b = await post(context, path, command(0, false));
-  await page.getByRole('button', { name: resource === 'bus' ? 'Lagre fysisk buss' : 'Velg aktivitet 2', exact: true }).click();
+  if (resource === 'bus') await page.getByRole('button', { name: 'Lagre fysisk buss', exact: true }).click();
+  else await inspectActivity(page, 2);
   await expect(load).toBeEnabled();
   if (resource === 'bus') await expect(scope.getByLabel('Fysisk buss', { exact: true })).toHaveValue('Synthetic local proposal A');
   else await expect(scope.getByText(/^Lokalt forslag/)).toContainText('24');
@@ -21,11 +23,14 @@ async function conflicted(page: Page, context: BrowserContext, resource: Resourc
   page.on('request', request => { if (request.url() === API + path) { if (request.method() === 'GET') reads++; if (request.method() === 'POST') writes++; } });
   return { plan, activities, path, scope, load, c: c.result, reads: () => reads, writes: () => writes };
 }
-const preparation = (page: Page) => page.getByRole('button', { name: 'Forberedelse og planlister', exact: true });
+const preparation = (page: Page) => page.getByRole('combobox', { name: 'Side i arbeidsrommet' });
 
 async function proposalRetained(page: Page, resource: Resource, scope: Locator) {
   if (resource === 'bus') await expect(scope.getByLabel('Fysisk buss', { exact: true })).toHaveValue('Synthetic local proposal A');
-  else await expect(scope.getByText(/^Lokalt forslag/)).toContainText('24');
+  else {
+    await expect(scope.getByText(/^Lokalt forslag/)).toHaveText('Lokalt forslag: aktivitet 2');
+    await expect(scope.getByText(/^Gjeldende lagret valg/)).toHaveCount(0);
+  }
   await expect(preparation(page)).toBeDisabled();
   expect(await beforeUnload(page)).toBe(true);
 }
@@ -44,7 +49,7 @@ for (const resource of ['bus', 'selection'] as const) {
     await expect.poll(state.reads).toBe(1);
     if (resource === 'bus') await expect(state.scope.getByLabel('Fysisk buss', { exact: true })).toHaveValue('Synthetic current C');
     else {
-      await expect(state.scope.getByText(/^Manuelt valgt/)).toContainText('Aktivitet 3');
+      await expect(state.scope.getByRole('region', { name: 'Åpnet aktivitet' }).getByText(/^Manuelt valgt/)).toContainText('Aktivitet 3');
       await expect(state.scope.getByText(/^Lokalt forslag/)).toHaveCount(0);
     }
     expect(state.writes()).toBe(0);
@@ -55,7 +60,7 @@ for (const resource of ['bus', 'selection'] as const) {
   for (const shortened of [false, true]) test(`${resource}: actual equal-revision adoption succeeds with ${shortened ? 'legitimately shortened' : 'unchanged'} deadline`, async ({ page, context }) => {
     const state = await conflicted(page, context, resource, false);
     if (shortened) {
-      await post(context, '/workdays/' + state.plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0 });
+      await post(context, '/workdays/' + state.plan.id + '/start', { operation_id: randomUUID(), expected_revision: 0, bus_revision: resource === 'bus' ? 1 : 0, bus_choice: resource === 'bus' ? 'known' : 'unassigned' });
       await post(context, '/workdays/' + state.plan.id + '/close', { operation_id: randomUUID(), expected_revision: 1, expected_outcome_revision: 0, action: 'ended' });
     }
     const expected = await (await context.request.get(API + state.path)).json();
@@ -66,7 +71,7 @@ for (const resource of ['bus', 'selection'] as const) {
     await expect.poll(state.reads).toBe(1);
     if (resource === 'bus') await expect(state.scope.getByLabel('Fysisk buss', { exact: true })).toHaveValue('Synthetic comparison B');
     else {
-      await expect(state.scope.getByText(/^Manuelt valgt/)).toContainText('Aktivitet 1');
+      await expect(state.scope.getByRole('region', { name: 'Åpnet aktivitet' }).getByText(/^Manuelt valgt/)).toContainText('Aktivitet 1');
       await expect(state.scope.getByText(/^Lokalt forslag/)).toHaveCount(0);
     }
     await expectNavigationReleased(page);
@@ -130,7 +135,7 @@ for (const resource of ['bus', 'selection'] as const) {
         }
         if (resource === 'bus') await expect(state.scope.getByLabel('Fysisk buss', { exact: true })).toHaveValue('Synthetic current C');
         else {
-          await expect(state.scope.getByText(/^Manuelt valgt/)).toContainText('Aktivitet 3');
+          await expect(state.scope.getByRole('region', { name: 'Åpnet aktivitet' }).getByText(/^Manuelt valgt/)).toContainText('Aktivitet 3');
           await expect(state.scope.getByText(/^Lokalt forslag/)).toHaveCount(0);
         }
         await expect(state.load).toHaveCount(0);
@@ -138,7 +143,7 @@ for (const resource of ['bus', 'selection'] as const) {
         expect(state.writes()).toBe(0);
         expect(state.reads()).toBe(2);
         expect(await (await context.request.get(API + state.path)).json()).toEqual(state.c);
-        await preparation(page).click();
+        await preparation(page).selectOption('upload');
         await expect(page.getByRole('heading', { name: 'Mine utkast' })).toBeVisible();
       }
     });

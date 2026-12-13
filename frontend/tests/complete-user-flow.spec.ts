@@ -1,4 +1,4 @@
-import { test, expect, API, account, setup, dayScreen, activityScreen, selected, shiftStatus } from './private-activity-helpers';
+import { activityPicker, expandActivities, test, expect, API, account, setup, dayScreen, activityScreen, selected, shiftStatus } from './private-activity-helpers';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { Page, BrowserContext } from '@playwright/test';
@@ -64,6 +64,7 @@ async function importAndSave(page: Page, context: BrowserContext, name: string) 
   await button(page, 'Rett eller legg til opplysninger').click();
   const tripIndex = events.findIndex((event: any) => event.passenger_service);
   const trip = page.locator('#activity-' + imported.activities[tripIndex].id);
+  if (!await trip.getByLabel('Til sted', { exact: true }).isVisible()) await page.locator('.draft-activity-index button').nth(tripIndex).click();
   await trip.getByLabel('Til sted', { exact: true }).fill('Syntetisk manuelt korrigert endeholdeplass');
   await trip.getByLabel('Kilde / manuell rettelse', { exact: true }).fill('Manuelt kontrollert mot syntetisk oppgave');
   await page.getByLabel('Buss/vogn', { exact: true }).fill('SYN-124');
@@ -105,7 +106,7 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
     expect(plan.source_draft_id).toBe(chosen.saved.id);
     expect(plan.draft.import_metadata).toEqual(chosen.imported.import_metadata);
     expect(plan.unknowns.some((unknown: any) => unknown.id.endsWith(':direction'))).toBe(true);
-    await expect(page.getByText('Ingen aktivitet valgt', { exact: true })).toBeVisible();
+    await expandActivities(page); await expect(activityPicker(page)).toHaveValue('');
     await expect(page.getByText('Ikke startet', { exact: true })).toBeVisible();
 
     await button(page, 'Manuelt vedlikeholdte avvik').click();
@@ -183,8 +184,10 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
     // The injected hide can interrupt the focus-triggered current read. Recover
     // authority through the offered explicit read before opening dependent views.
     if (name === 'C') await test.step('Recover current day authority after lifecycle interruption', async () => {
-      await button(page, 'Hent skift og aktivitetsstatus igjen').click();
-      await expect(page.getByRole('status', { name: 'Aktivitetsstatus og avslutningsstatus' })).toHaveText('Lagret skift og aktivitetsstatus er hentet.');
+      const retry = button(page, 'Hent skift og aktivitetsstatus igjen');
+      if (await retry.isVisible()) await retry.click();
+      await expect(activityPicker(page)).toBeEnabled();
+      expect((await json(context, '/workdays/' + plan.id + '/recap')).lifecycle.state).toBe('confirmed');
     });
     await button(page, 'Les avvik for linjer og datoer').click();
     const reader = page.getByRole('region', { name: 'Avvik for linjer og datoer', exact: true });
@@ -196,13 +199,15 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
     await expect(reader).toContainText('Kildens oppdateringstid er ukjent');
     await expect(reader).toContainText('Ikke kontrollert');
     await reader.getByRole('button', { name: 'Tilbake til dagen', exact: true }).click();
-    await button(page, 'Velg aktivitet ' + (chosen.tripIndex + 1)).click(); await activityScreen(page);
+    await activityPicker(page).selectOption({ index: chosen.tripIndex + 1 }); await activityScreen(page);
     await expect(selected(page)).toContainText('Syntetisk manuelt korrigert endeholdeplass');
     const selection = await json(context, '/workdays/' + plan.id + '/selection');
     expect(selection.activity_id).toBe(chosen.saved.draft.activities[chosen.tripIndex].id);
     expect(selection.revision).toBe(1);
     await dayScreen(page); await button(page, 'Start skift').click(); await button(page, 'Bekreft skiftstart').click();
-    await expect(shiftStatus(page)).toHaveText('Skiftstart er lagret.');
+    await expect(page.getByRole('main', { name: 'Kjørevisning' })).toBeVisible();
+    await button(page, 'Til Dagen din').click();
+    await expect(page.getByText('Startet manuelt', { exact: true })).toBeVisible();
     await activityScreen(page);
     await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption(action === 'ended' ? 'completed' : 'interrupted');
     await button(page, 'Lagre aktivitetsstatus').click();
@@ -231,7 +236,7 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
         expect(await json(context, '/workdays/' + plan.id + '/selection')).toEqual({ ...selection, expires_at: recap.plan.expires_at });
       });
     }
-    await page.reload(); await button(page, `Åpne plan ${chosen.saved.draft.service_date} · versjon 1`).click();
+    await page.reload(); await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('history'); await button(page, `Åpne plan ${chosen.saved.draft.service_date} · versjon 1`).click();
     await expect(page.getByRole('heading', { name: action === 'ended' ? 'Skift avsluttet' : 'Skift avbrutt', exact: true })).toBeVisible();
     await expect(button(page, 'Start skift')).toBeHidden();
     await expect(button(page, 'Bekreft skiftstart')).toBeHidden();
@@ -239,7 +244,7 @@ for (const [name, action] of [['A', 'ended'], ['C', 'aborted']] as const) {
     expect(await json(context, '/workdays/' + plan.id + '/selection')).toEqual({ ...selection, expires_at: recap.plan.expires_at });
     expect((await json(context, '/notices')).notices).toEqual(notices);
     const storage = await page.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), databases: (await indexedDB.databases()).length, caches: (await caches.keys()).length, workers: (await navigator.serviceWorker.getRegistrations()).length }));
-    expect(storage.local.filter(key => key !== 'ibe160-theme')).toEqual([]);
+    expect(storage.local.filter(key => !['ibe160-theme', 'bussassistent.driving-fullscreen'].includes(key))).toEqual([]);
     expect(storage).toMatchObject({ session: [], databases: 0, caches: 0, workers: 0 });
     await page.screenshot({ path: `../docs/evidence/12-4-journey-${name}.png`, fullPage: true });
     const browserRuntime = { version: browser.version(), viewport: page.viewportSize(), platform: process.platform, userAgent: await page.evaluate(() => navigator.userAgent) };

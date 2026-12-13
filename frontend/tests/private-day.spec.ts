@@ -1,3 +1,4 @@
+import { expandActivities } from './private-activity-helpers';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -168,7 +169,7 @@ test.describe('synthetic day browser', () => {
     const review = await post(context, '/workday-reviews', { draft_id: saved.id, expected_revision: saved.revision });
     const plan = await post(context, '/drafts/' + saved.id + '/confirm', { operation_id: review.operation_id, expected_revision: saved.revision, acknowledgements: review.unknowns.map((item: any) => item.id), classifications: {} });
     await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
-    await page.getByRole('button', { name: `Åpne plan 2031-01-02 · versjon 2`, exact: true }).last().click();
+    await page.getByRole('button', { name: `Åpne plan 2031-01-02 · versjon 2`, exact: true }).last().click(); await expandActivities(page);
     await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
     return { plan, saved };
   }
@@ -210,7 +211,7 @@ test.describe('synthetic day browser', () => {
     await day.screenshot({ path: `../docs/evidence/11-2-regression-10-5-day-${width}-${night ? 'night' : 'day'}-200.png` });
     await confirmed.screenshot({ path: `../docs/evidence/11-2-regression-10-5-full-plan-${width}-${night ? 'night' : 'day'}-200.png` });
     await page.getByRole('button', { name: 'Lukk planen', exact: true }).click();
-    await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 2', exact: true }).last().click();
+    await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 2', exact: true }).last().click(); await expandActivities(page);
     await expect(day).toContainText('Rettet fiktivt sluttsted');
     expect(await page.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), databases: (await indexedDB.databases()).map(d => d.name) }))).toEqual({ local: night ? ['ibe160-theme'] : [], session: [], databases: [] });
   });

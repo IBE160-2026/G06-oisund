@@ -1,3 +1,4 @@
+import { expandActivities, activityPicker } from './private-activity-helpers';
 import { preparation, editor } from './private-screen-helpers';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -329,7 +330,7 @@ for (const delayed of [false, true, 'denied-current'] as const) test(`physical b
   const path = '/workdays/' + plan.id + '/physical-bus';
   await preparation(page); await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan ' + serviceDate + ' · versjon 1', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
+  await expandActivities(page); await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await page.getByRole('region', { name: 'Fysisk buss', exact: true }).getByLabel('Fysisk buss', { exact: true }).fill('0012 old account');
   let release!: () => void, entered!: () => void, writes = 0;
   const gate = new Promise<void>(resolve => release = resolve), received = new Promise<void>(resolve => entered = resolve);
@@ -372,11 +373,12 @@ for (const resource of ['selection', 'start']) for (const delayed of [false, tru
   const read = '/workdays/' + plan.id + '/' + (resource === 'start' ? 'lifecycle' : resource);
   await preparation(page); await page.getByRole('button', { name: 'Oppdater planlisten', exact: true }).click();
   await preparation(page); await page.getByRole('button', { name: 'Åpne plan ' + serviceDate + ' · versjon 1', exact: true }).click();
-  let action = page.getByRole('button', { name: resource === 'selection' ? 'Velg aktivitet 1' : 'Start skift', exact: true });
+  if (resource === 'selection') await expandActivities(page);
+  let action = resource === 'selection' ? activityPicker(page) : page.getByRole('button', { name: 'Start skift', exact: true });
   await expect(action).toBeEnabled();
   if (resource === 'start') {
     await action.click();
-    action = page.getByRole('button', { name: 'Bekreft skiftstart', exact: true });
+    action = page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true });
     await expect(action).toBeEnabled();
   }
   let release!: () => void, entered!: () => void, writes = 0;
@@ -392,7 +394,7 @@ for (const resource of ['selection', 'start']) for (const delayed of [false, tru
   });
   try {
     if (!delayed) await post('/auth/login', accounts[1]);
-    await action.click();
+    if (resource === 'selection') await action.selectOption({ index: 1 }); else await action.click();
     if (delayed) { await received; await post('/auth/login', accounts[1]); release(); }
     await expect(page.getByRole('region', { name: 'Bekreft plan' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toHaveCount(0);

@@ -11,5 +11,18 @@ export async function editor(page: Page) {
   if (!await page.getByRole('heading', { name: /^(Rediger utkast|Nytt manuelt utkast)$/ }).isVisible()) await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('editor');
 }
 export async function planScreen(page: Page) {
-  if (!await page.getByRole('region', { name: 'Bekreftet plan', exact: true }).isVisible()) await page.getByRole('button', { name: 'Til den åpne planen', exact: true }).click();
+  if (!await page.getByRole('region', { name: 'Bekreftet plan', exact: true }).isVisible()) await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan');
+  await expect(page.getByRole('region', { name: 'Bekreftet plan', exact: true })).toBeVisible();
+}
+
+// The private shell no longer links to the demo. Exercise its delegated
+// link guard independently of the availability of external source links.
+export async function attemptLinkNavigation(page: Page) {
+  await page.evaluate(() => {
+    const link = document.createElement('a');
+    link.href = '/';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
 }
