@@ -380,7 +380,8 @@ test('six planned activities remain independent of the selected trip across midn
   const outcomes = {workday_id, expires_at, revision: 0, outcomes: activities.map(item => ({activity_id: item.id, outcome: 'unregistered'}))};
   await fixture(page, baseURL, [{id: workday_id, source_draft_id, source_revision: 1, service_date: plan.draft.service_date, state: 'active', expires_at}]);
   const path = '/private-api/workdays/' + workday_id;
-  const selectionWrites: string[] = [];
+  const unexpectedWrites: string[] = [];
+  const selection = {workday_id, expires_at, revision: 0, activity_id: null as string | null};
   const logged: string[] = [];
   await page.route('**' + path + '**', async route => {
     const resource = new URL(route.request().url()).pathname.slice(path.length);
@@ -393,9 +394,17 @@ test('six planned activities remain independent of the selected trip across midn
       target.outcome = body.outcome;
       return route.fulfill({json: {operation_id: body.operation_id, result: outcomes}});
     }
-    if (method !== 'GET') selectionWrites.push(resource);
+    if (method === 'POST' && resource === '/selection') {
+      const body = route.request().postDataJSON();
+      expect(body.expected_revision).toBe(selection.revision);
+      expect(activities.some(item => item.id === body.activity_id)).toBe(true);
+      selection.activity_id = body.activity_id;
+      selection.revision++;
+      return route.fulfill({json: {operation_id: body.operation_id, result: selection}});
+    }
+    if (method !== 'GET') unexpectedWrites.push(resource);
     const reads: Record<string, object> = {
-      '': plan, '/recap': {plan, lifecycle, bus, outcomes}, '/lifecycle': lifecycle, '/physical-bus': bus,
+      '': plan, '/selection': selection, '/recap': {plan, lifecycle, bus, outcomes}, '/lifecycle': lifecycle, '/physical-bus': bus,
       '/driving-trip': {workday_id, trip: {activity_id: activities[1].id, selection_revision: 1, active: true}},
     };
     return reads[resource] ? route.fulfill({json: reads[resource]}) : route.fallback();
@@ -427,10 +436,11 @@ test('six planned activities remain independent of the selected trip across midn
   await expect(section.getByText('Lagret: Hoppet over')).toBeVisible();
   await page.getByRole('button', {name: 'Lukk planen'}).click();
   await open.click();
-  await expect(picker).toBeVisible();
-  await picker.selectOption(activities[3].id);
+  await expect(picker).toHaveValue(activities[3].id);
   await expect(section.getByText('Lagret: Hoppet over')).toBeVisible();
   await expect(page.getByText(/^Aktiv kjøring:.*Utgående/)).toBeVisible();
   expect(logged).toEqual([activities[3].id]);
-  expect(selectionWrites).toEqual([]);
+  expect(selection.revision).toBeGreaterThan(0);
+  expect(selection.activity_id).toBe(activities[3].id);
+  expect(unexpectedWrites).toEqual([]);
 });

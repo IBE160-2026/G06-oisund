@@ -208,7 +208,7 @@ section[aria-label="Brukerinnstillinger"] h2:focus-visible { outline: 3px solid 
 .day-weather summary { cursor: pointer; }
 .day-weather summary::marker { color: #546c7c; }
 .weather-location { font-weight: 700; }
-.weather-location time { white-space: nowrap; font-weight: 500; }
+.weather-location time { white-space: normal; font-weight: 500; }
 .weather-values { display: flex; align-items: center; flex-wrap: wrap; gap: .15rem .55rem; margin-block: .4rem; }
 .weather-condition, .weather-wind { display: inline-flex; gap: .28rem; align-items: center; }
 .weather-icon, .weather-wind svg { width: 1.35rem; height: 1.35rem; flex: none; color: #395971; }

@@ -1,4 +1,4 @@
-import { test, expect, API, account, setup, post } from './private-activity-helpers';
+import { expandActivities, test, expect, API, account, setup, post } from './private-activity-helpers';
 import { editor, preparation } from './private-screen-helpers';
 import { readFileSync } from 'node:fs';
 import type { Page, BrowserContext } from '@playwright/test';
@@ -50,6 +50,7 @@ for (const width of [768, 1440]) test(`correct import saves explicitly and reach
   for (const select of await review.getByRole('combobox').all()) await select.selectOption('manual');
   for (const box of await review.getByRole('checkbox').all()) await box.check();
   await button(page, 'Bekreft gjennomgått plan').click();
+  await expandActivities(page);
   await expect(page.getByRole('region', { name: 'Dagsoversikt', exact: true })).toBeVisible();
   await expect(button(page, 'Start skift')).toBeVisible();
   const bus = page.getByRole('region', { name: 'Fysisk buss', exact: true });
@@ -100,7 +101,7 @@ test('new edit invalidates saved review and unfinished time cannot bypass explic
   await loginAndImport(page); await button(page, 'Alt stemmer – lagre og fortsett').click();
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toBeVisible(); await editor(page);
   await page.getByLabel('Startdato', { exact: true }).first().fill('');
-  await expect(button(page, 'Lagre utkast')).toBeDisabled(); await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).locator('option[value=approval]')).toBeDisabled();
+  await expect(button(page, 'Lagre utkast')).toBeDisabled(); await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).locator('option[value=approval]')).toHaveJSProperty('disabled', true);
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toHaveCount(0); expect((await fullDraft(context, (await drafts(context))[0].id)).revision).toBe(1);
 });
 
@@ -213,7 +214,9 @@ for (const stage of ['review', 'confirmation']) test(`competing revision before 
 test('approval navigation returns from a clean notice registry to visible saved decisions', async ({ page }) => {
   await loginAndImport(page); await button(page, 'Alt stemmer – lagre og fortsett').click();
   await expect(page.getByRole('region', { name: 'Gjennomgått versjon' })).toBeVisible();
+  await preparation(page);
   await button(page, 'Manuelt vedlikeholdte avvik').click();
+  await expect(page.getByRole('heading', { name: 'Manuelt vedlikeholdte avvik', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Gjennomgå og bekreft', exact: true })).toBeHidden();
   await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('approval');
   await expect(page.getByRole('heading', { name: 'Gjennomgå og bekreft', exact: true })).toBeVisible();

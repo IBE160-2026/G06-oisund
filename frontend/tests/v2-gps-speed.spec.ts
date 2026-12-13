@@ -251,7 +251,14 @@ test('account settings stop the watch and a changed account blocks location acce
   for (let step = 0; step < 3; step++) {
     await page.clock.fastForward(8_000);
     await page.evaluate(() => window.v2SyntheticPosition.fix(10));
-    expect(await page.evaluate(() => window.v2SyntheticPosition.count())).toBe(1);
+    // Validation runs every 30 s from mount, including time spent in settings.
+    // The account change may therefore be detected before the fourth step.
+    const active = await page.evaluate(() => window.v2SyntheticPosition.count());
+    if (active === 0) {
+      expect(changedReads).toBeGreaterThan(0);
+      break;
+    }
+    expect(active).toBe(1);
   }
   await page.clock.fastForward(8_000);
   await expect.poll(() => page.evaluate(() => window.v2SyntheticPosition.count())).toBe(0);

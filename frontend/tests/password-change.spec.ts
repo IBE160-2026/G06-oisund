@@ -70,8 +70,10 @@ for (const path of ['/auth/csrf', '/auth/session']) test(`password preflight ${p
   await login(page); await open(page);
   let posts = 0;
   page.on('request', request => { if (request.url().endsWith('/auth/password/change')) posts++; });
+  await fill(page);
+  // Fail the submit preflight, not an outstanding background read from login.
   await page.route('**' + path, route => route.abort());
-  await fill(page); await submit(page);
+  await submit(page);
   await expect(page.getByLabel('Tilgangsstatus')).toContainText('Passordendringen ble ikke sendt.');
   await expect(page.getByRole('button', {name:'Prøv utlogging igjen'})).toHaveCount(0);
   expect(posts).toBe(0);

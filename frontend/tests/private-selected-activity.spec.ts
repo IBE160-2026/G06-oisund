@@ -87,9 +87,12 @@ test('delayed same-plan denial clears orphaned activity mode and exposes prepara
   try {
     await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload'); await page.getByRole('button', { name: 'Åpne plan 2031-01-02 · versjon 1', exact: true }).click(); await received;
     await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('plan'); await activityScreen(page); release();
-    await expect(selected(page)).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
+    await expect(selected(page)).toHaveCount(0);
+    await expect(page.getByText('Velg en bekreftet plan for å åpne skiftet.', { exact: true })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Side i arbeidsrommet' })).toBeEnabled();
     await expect(page.getByRole('status', { name: 'Bekreftelsesstatus', exact: true })).toContainText('Tilgangen ble avvist');
+    await page.getByRole('combobox', { name: 'Side i arbeidsrommet' }).selectOption('upload');
+    await expect(page.getByRole('heading', { name: 'Mine utkast', exact: true })).toBeVisible();
   } finally { release(); }
 });
 
@@ -225,15 +228,24 @@ test('uploaded synthetic document passes separate interpretation editor confirma
   const bus = page.getByRole('region', { name: 'Fysisk buss', exact: true }).getByLabel('Fysisk buss', { exact: true });
   await bus.fill('SYNTHETIC-11-2'); await page.getByRole('button', { name: 'Lagre fysisk buss', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Bussstatus', exact: true })).toContainText('lagret');
-  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click(); await expect(page.getByText('Startet manuelt', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await page.getByRole('button', { name: 'Bekreft skiftstart', exact: true }).click();
+  await page.getByRole('button', { name: 'Til Dagen din', exact: true }).click();
+  await expect(page.getByText('Startet manuelt', { exact: true })).toBeVisible();
   const before = await Promise.all(['/physical-bus', '/lifecycle'].map(async path => { const response = await context.request.get(API + '/workdays/' + plan.id + path); expect(response.status()).toBe(200); return response.json(); }));
   await inspectActivity(page, 1);
+  await expect(activityStatus(page)).toHaveText('Aktivitetsvalget er lagret.');
   await expect(fact(page, 'Fra')).toHaveText('Rettet syntetisk oppmøtested');
   await dayScreen(page); await expect(bus).toHaveValue('SYNTHETIC-11-2');
   await expect(page.getByText('Startet manuelt', { exact: true })).toBeVisible();
   expect(await (await context.request.get(API + '/workdays/' + plan.id)).json()).toEqual(plan);
   const after = await Promise.all(['/physical-bus', '/lifecycle'].map(async path => { const response = await context.request.get(API + '/workdays/' + plan.id + path); expect(response.status()).toBe(200); return response.json(); })); expect(after).toEqual(before);
-  await page.reload(); await page.getByRole('button', { name: `Åpne plan ${plan.draft.service_date} · versjon 1`, exact: true }).click(); await activityScreen(page); await expect(fact(page, 'Fra')).toHaveText('Rettet syntetisk oppmøtested');
+  // Returning to the day clears the separate driving-resume pointer asynchronously.
+  await expect.poll(async () => (await (await context.request.get(API + '/driving-resume')).json()).workday_id).toBeNull();
+  await page.reload();
+  await page.getByRole('button', { name: `Åpne plan ${plan.draft.service_date} · versjon 1`, exact: true }).click();
+  await activityScreen(page);
+  await expect(selected(page)).toHaveAttribute('data-selected-activity-id', plan.draft.activities[0].id);
+  await expect(fact(page, 'Fra')).toHaveText('Rettet syntetisk oppmøtested');
 });
 
 test('unsaved draft time input survives preparation and plan navigation; bus and start recovery stay reachable', async ({ page, context }) => {

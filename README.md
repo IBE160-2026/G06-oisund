@@ -144,6 +144,16 @@ Git-taggen `v2.1.0` viser en tidligere versjon. Senere feltrettelser og sluttkon
 
 v2.0.1 ble rullet ut på Ubuntu som testkandidat uten egen tag eller GitHub Release. Plattformrettelsen er videreført i v2.1.0-kandidaten. Den automatiserte katalogkontrollen kvalifiserte 7 280 tidligere uavklarte stoppforekomster på sju plattformer. Tidligere kvalifiserte forekomster beholdt riktig plattform og koordinater. Velg og lagre en allerede lagret avgang på nytt for å bruke den nye plattformkoblingen. Den automatiserte plattformkontrollen alene dokumenterer ikke fysisk GPS på bussen. [Testrapport og feltoppskrift](docs/v2-field-trial.md#holdeplassprogresjon-i-feltkatalogen).
 
+## Finn frem i prosjektet
+
+| Sted | Innhold |
+| --- | --- |
+| `frontend/src` og `frontend/tests` | React-visninger, TypeScript-logikk og nettleserprøver |
+| `backend/app`, `backend/migrations` og `backend/tests` | FastAPI, databaseregler, migreringer og automatiske prøver |
+| `scripts` og `compose.v2.yaml` | Lokal oppstart og isolasjon. Owner-oppskriften over trenger ingen manuelt opprettet `.env`-fil. |
+| `_bmad-output` | [Produktbrief](_bmad-output/planning-artifacts/briefs/brief-IBE160-2026-09-21/product-brief.md), [faglærerens PRD-vurdering](_bmad-output/planning-artifacts/prds/prd-IBE160-2026-09-21/tilbakemelding-prd.md), plan og storyer |
+| `docs` og `.logs` | [Utviklingslogg](docs/development-log.md), [sesjonslogger](.logs/jonas-oisund/issues.md) og testbevis. De store arkivene i `docs/evidence` dokumenterer tidligere prøver. Du trenger ikke pakke dem ut for å starte appen. |
+
 ## Innlevering og dokumentasjon
 
 - [V1-milepæl, leveranse og prøveoppskrift](docs/submission/README.md)

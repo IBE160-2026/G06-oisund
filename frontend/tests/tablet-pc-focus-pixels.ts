@@ -32,7 +32,11 @@ export async function focusPixelChange(page: Page, info: TestInfo, state: string
   const before = previous ? undefined : await page.screenshot({ clip, animations: 'disabled', scale: 'css' });
   // Restore through the keyboard, never element.focus(). Sequential navigation
   // retains the blurred host as its origin, including native editable subfields.
-  await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  // Shift+Tab from the first modal control can enter browser chrome and
+  // trigger session revalidation. Use its next neighbour for the round trip.
+  const firstInDialog = id === '0' && await page.locator('dialog[open] [data-focus-census="1"]').count() > 0;
+  await page.keyboard.press(firstInDialog ? 'Tab' : 'Shift+Tab');
+  await page.keyboard.press(firstInDialog ? 'Shift+Tab' : 'Tab');
   await page.evaluate(({ scroll }) => window.scrollTo(scroll.x, scroll.y), focused);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
   const restored = await page.evaluate(() => document.activeElement?.hasAttribute('data-focus-pixel-target'));
