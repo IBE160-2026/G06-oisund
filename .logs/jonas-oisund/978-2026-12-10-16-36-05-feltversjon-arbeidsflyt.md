@@ -243,3 +243,24 @@ Stående ved 443 × 792 fikk begge aktivitetsradene plass i alle periodene. Ligg
 ### Åpne punkter
 
 - Tilpass periodeoversiktene for lav liggende mobilvisning og gjenta Pixel-prøven.
+
+## 2026-12-13 kl. 21:12 — Jonas Øisund
+
+### Oppgave
+
+Fjern avkortingen i liggende kjørevisning. Prøv på samme Pixel og publiser til GitHub main og feltserveren.
+
+### Plan
+
+- Komprimer periodeoversikten på lave liggende skjermer og verifiser plass og normal skiftflyt i begge skjermretninger.
+- Bygg og aktiver samme commit på feltserveren etter push til GitHub.
+
+### Resultat
+
+Commit `d31294125892237550ffbfaa3a64889c6b9e9004` bestod fullskiftprøven på Pixel 10 Pro XL og to Playwright-prøver. På 986 × 362 fikk de to aktivitetsradene i hver av de tre periodene full plass uten rulling. Avgangstid og klar-knapp var også synlige. Stående visning og avslutningskvittering bestod. Skjermbilder og målinger ligger i `tmp/shift-periods-pixel-fit/`.
+
+GitHub main fikk `d312941` med fast-forward. Feltserveren bygde `index-sq9VqRs6.js` og aktiverte samme commit etter backup. API og database ble verifisert.
+
+### Åpne punkter
+
+Ingen for den prøvde avkortingen.

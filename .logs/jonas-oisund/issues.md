@@ -178,4 +178,4 @@ Manuell 12.1-sjekkliste A–F er bestått27.10.2026 på Jonas_desktop, Brave pri
 
 - [ ] 2026-12-11 [Lenovo-prøve av trafikkavvik](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Den fysiske enheten må låses opp for å fullføre prøven av begge avvik på 413. Simulert mobil- og nettbrettvisning er kontrollert.
 
-- [ ] 2026-12-13 [Periodeoversikt i liggende Pixel-visning](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Ved 986 × 362 må aktivitetslista rulles ca. 27 CSS-piksler for å se hele nederste rad i alle tre periodene. Tilpass visningen og gjenta Pixel-prøven.
+- [x] 2026-12-13 [Periodeoversikt i liggende Pixel-visning](978-2026-12-10-16-36-05-feltversjon-arbeidsflyt.md) — Ved 986 × 362 må aktivitetslista rulles ca. 27 CSS-piksler for å se hele nederste rad i alle tre periodene. Tilpass visningen og gjenta Pixel-prøven. (løst 2026-12-13: hele lista var synlig uten rulling i alle tre perioder på samme Pixel.)
