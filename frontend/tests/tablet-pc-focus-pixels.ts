@@ -15,7 +15,9 @@ export async function focusPixelChange(page: Page, info: TestInfo, state: string
     const properties = ['outlineStyle', 'outlineColor', 'outlineWidth', 'outlineOffset', 'boxShadow', 'borderRadius', 'borderWidth', 'borderColor', 'backgroundColor', 'backgroundImage', 'opacity', 'filter', 'transform'];
     const chain = []; for (let p: Element | null = e; p; p = p.parentElement) { const c = getComputedStyle(p); chain.push(properties.map(key => (c as any)[key])); }
     const r = e.getBoundingClientRect();
-    return { chain, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, scroll: { x: scrollX, y: scrollY }, dpr: devicePixelRatio };
+    const modal = e.closest('dialog[open]');
+    const dialogScroll = modal ? { x: modal.scrollLeft, y: modal.scrollTop } : null;
+    return { chain, dialogScroll, rect: { x: r.x, y: r.y, width: r.width, height: r.height }, scroll: { x: scrollX, y: scrollY }, dpr: devicePixelRatio };
   });
   await page.evaluate(() => { document.querySelector('[data-focus-pixel-target]')?.removeAttribute('data-focus-pixel-target'); document.activeElement?.setAttribute('data-focus-pixel-target', ''); });
   const focused = await signature();
@@ -37,10 +39,16 @@ export async function focusPixelChange(page: Page, info: TestInfo, state: string
   const firstInDialog = id === '0' && await page.locator('dialog[open] [data-focus-census="1"]').count() > 0;
   await page.keyboard.press(firstInDialog ? 'Tab' : 'Shift+Tab');
   await page.keyboard.press(firstInDialog ? 'Shift+Tab' : 'Tab');
-  await page.evaluate(({ scroll }) => window.scrollTo(scroll.x, scroll.y), focused);
+  // At 200% the modal scrolls independently of the document. Compare the
+  // original viewport pixels even when the neighbour scrolled it on Tab.
+  await page.evaluate(({ scroll, dialogScroll }) => {
+    window.scrollTo(scroll.x, scroll.y);
+    if (dialogScroll) document.querySelector('dialog[open]')?.scrollTo(dialogScroll.x, dialogScroll.y);
+  }, focused);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
   const restored = await page.evaluate(() => document.activeElement?.hasAttribute('data-focus-pixel-target'));
   expect(restored, state + ' pixel probe restored actual keyboard host ' + id).toBe(true);
+  if (focused.dialogScroll) expect((await signature()).rect, state + ' restored modal geometry ' + id).toEqual(r);
   if (previous) return { ...previous, coverage: 'representative pixel pair; this host unfocused signature independently checked', cacheHit: true };
   const after = await page.screenshot({ clip, animations: 'disabled', scale: 'css' });
   const a = PNG.sync.read(before), b = PNG.sync.read(after);

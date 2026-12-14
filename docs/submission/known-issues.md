@@ -1,5 +1,14 @@
 # Known limits
 
+## Innleveringskandidat 14. desember 2026
+
+- Lokal oppstart med egne volumer følger [README](../../README.md). Eksempel 3 gir to rutetreff. Seks rutetreff i Eksempel 6 gjør ikke manglende fakta i kilden komplette. Understøttede PDF-er har tekstlag og kjent oppsett. Kontroller opplysningene før godkjenning.
+- Manuelt valg lagres på én plan og konto. Vent på kvitteringen. Når et svar mangler, bruk kontrollen av det opprinnelige forsøket. På avsluttet skift kan du lese andre aktiviteter uten å skrive over valget. Inspeksjon av en aktivitet endrer ikke aktiv kjøring.
+- Siste kjente turdata kan vises ved nettbrudd mens økten er gyldig. Opplysningene kan være utdaterte og skriving krever serverbekreftelse. Ved utløpt eller avvist tilgang skjules privat innhold. Et vanlig fanebytte bevarer uferdige innloggingsfelt i minnet. En ny lasting kan tømme feltene. Passordet lagres ikke av appen for å gjenopprette skjemaet.
+- De nye feltprøvene bruker fysisk Lenovo og kontrollerte posisjoner, linjer og kilder. De måler verken presisjonen til mottakeren i trafikk eller tiden til neste automatiske kildekontroll. Et skilt eller varsel kan mangle når veggrunnlaget, overgangen eller posisjonen er usikker. [Prøver og versjonsgrenser](traceability.md).
+- Ingen ekstern nøkkel trengs for lokal prøve. Nett og tilgjengelige datakilder kreves for oppdatert vær, nye ruter, veggrunnlag og automatiske avvik. Det lokale eksemplet viser en bestemt dato. Dagens ruteutvalg er 23 linjer. Tidligere feltbevis med 21 er historiske.
+
+
 **O6 server status on 27 November 2026.** On 27 November, the server booted Ubuntu 7.0.0-44.44. After Jonas upgraded the pending APT packages, the 12:16 CET check found the queue empty, app and PostgreSQL healthy, and the local tunnel readiness check passing. Jonas verified route lookup on mobile. Release `d4153832fae7d8ad69cd0fda7307ccaece650e21` was active. The last verified automatic backup finished at 03:20 CET before the reboot. The [44.44 source review and server checks](../evidence/o6-kernel-44-20261127.md) retain 51 fixed, one unaffected, and four open kernel findings. O3/O5 are complete within scope and O4 remains administratively closed. Aggregate O6, the temporary bounded risk disposition, and the deferred firmware work retain their documented status. The 20 November util-linux source review is complete. The newer initramfs generated during package maintenance was checked by metadata.
 
 ## Historical maintenance checkpoints

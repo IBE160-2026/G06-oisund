@@ -44,7 +44,10 @@ for (const scale of [100, 200]) for (const night of [false, true]) for (const wi
   await measure(page, info, 'day-expanded-pauses'); await measureFocus(page, info, 'day-expanded-pauses');
   await inspectActivity(page, 1); await activityScreen(page);
   await measure(page, info, 'selected-activity'); await measureFocus(page, info, 'selected-activity');
-  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await expect(page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })).toBeEnabled(); await measure(page, info, 'start-confirmation'); await measureFocus(page, info, 'start-confirmation');
+  await page.getByRole('button', { name: 'Start skift', exact: true }).click(); await expect(page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true })).toBeEnabled();
+  // The bus editor mounts after the dialog and adds Tab stops when its read completes.
+  await expect(page.getByRole('dialog').getByRole('textbox', { name: 'Fysisk buss', exact: true })).toBeEditable();
+  await measure(page, info, 'start-confirmation'); await measureFocus(page, info, 'start-confirmation');
   await page.getByRole('button', { name: 'Buss ikke tildelt ennå', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Skiftstatus', exact: true })).toHaveText('Skiftstart er lagret.');
   await page.getByLabel('Manuell aktivitetsstatus', { exact: true }).selectOption('skipped');
