@@ -23,7 +23,9 @@ Bussassistenten er også i drift på en **privat Ubuntu-server** med tilgangsver
 
 Tallene samler nattens kjøringer på flere bygg. Den brede regresjonen gjaldt produktkoden i `678c977`. Feltserveren fikk `feb631a`. Renprøven ble gjentatt på `003ebe7` etter en presisering i [sporbarhetsmatrisen](docs/submission/traceability.md). GPS i ordinær trafikk og oppdatering av en allerede installert nettapp inngikk ikke i nattens prøve.
 
-Se også [kjente begrensninger](docs/submission/known-issues.md) og [eksempler på KI-beslutninger](docs/submission/ai-reflection.md). Den personlige refleksjonsrapporten leveres separat i WISEflow.
+[Fra idé til innlevering](#fra-idé-til-innlevering) · [Sju beslutninger med KI](docs/submission/ki-styring-og-beslutninger.md) · [Testarkiv](docs/evidence/README.md) · [Kjente begrensninger](docs/submission/known-issues.md)
+
+Den personlige refleksjonsrapporten leveres separat i WISEflow.
 
 ## Kjør lokalt
 
@@ -157,6 +159,16 @@ Gå til **Dagen din**. Trykk **Åpne vegområde og GPS-fart**, og trykk **Start 
 
 [Tidligere README-prøve på Windows 27.11.2026](docs/evidence/v2-readme-windows-20261127.md).
 
+## Fra idé til innlevering
+
+| Fase | Hva endret seg? |
+| --- | --- |
+| Idé og avgrensning | Jonas ville samle skift, stopp og avvik for sjåføren. Etter tilbakemelding fra faglærer ble [den første planen](_bmad-output/planning-artifacts/archive/pre-scope-02-2026-10-19/README.md) redusert fra 80 til 20 stories. GPS ble utsatt. |
+| V1 · 29. oktober | Jonas [godkjente V1-grunnlaget](docs/evidence/v1-acceptance-2026-10-29.md) med PDF-import, gjennomgang, lagring og manuell oppfølging. [Kravrevisjonen](_bmad-output/planning-artifacts/prds/prd-IBE160-2026-09-21/prd-revised-v1.0.1.md) kom etter godkjenningen, 15. november. |
+| V2 · november | [V2-arbeidet](docs/v2-handoff.md) tok opp igjen posisjon og stoppfølging, utvidet rutegrunnlaget og la til automatiske avvik og fartsgrenser. |
+| Feltprøver · desember | [Observasjoner fra Tromsø](docs/feltlogg-2026-12-01.md) førte til nye prøver av blant annet gjenåpning og stoppvalg. [Se hva Jonas korrigerte underveis](docs/submission/ki-styring-og-beslutninger.md). |
+| Innleveringskandidat · 14. desember | Funksjonsfrysen gjelder. [Sluttkontrollen](#sluttkontroll-14-desember-2026) skiller mellom bygg, enheter og simuleringer. Bruk [prøveguiden](docs/submission/proveguide.md) for å prøve kandidaten lokalt. |
+
 ## Versjoner og feltprøver
 
 Git-taggen `v2.1.0` viser en tidligere versjon. Senere feltrettelser og sluttkontrollen på vei mot v2.1.1 identifiseres med Git-commit. Eldre rapporter med 21 linjer beskriver katalogen før 413 og 550 ble lagt til.
@@ -171,11 +183,11 @@ v2.0.1 ble rullet ut på Ubuntu som testkandidat uten egen tag eller GitHub Rele
 | `backend/app`, `backend/migrations` og `backend/tests` | FastAPI, databaseregler, migreringer og automatiske prøver |
 | `scripts` og `compose.v2.yaml` | Lokal oppstart og isolasjon. Owner-oppskriften over trenger ingen manuelt opprettet `.env`-fil. |
 | `_bmad-output` | [Produktbrief](_bmad-output/planning-artifacts/briefs/brief-IBE160-2026-09-21/product-brief.md), [faglærerens PRD-vurdering](_bmad-output/planning-artifacts/prds/prd-IBE160-2026-09-21/tilbakemelding-prd.md), plan og storyer |
-| `docs` og `.logs` | [Utviklingslogg](docs/development-log.md), [sesjonslogger](.logs/jonas-oisund/issues.md) og testbevis. De store arkivene i `docs/evidence` dokumenterer tidligere prøver. Du trenger ikke pakke dem ut for å starte appen. |
+| `docs` og `.logs` | [Utviklingslogg](docs/development-log.md), [sesjonslogger](.logs/jonas-oisund/issues.md) og [testarkiv med resultater og indekser](docs/evidence/README.md). |
 
 ## Innlevering og dokumentasjon
 
-- [V1-milepæl, leveranse og prøveoppskrift](docs/submission/README.md)
+- [Historisk V1-leveranse](docs/submission/README.md)
 - [Revidert PRD etter faglærerens tilbakemelding](_bmad-output/planning-artifacts/prds/prd-IBE160-2026-09-21/prd-revised-v1.0.1.md) og [arkitektur](_bmad-output/planning-artifacts/architecture/README.md)
 - [V1-akseptansebevis](docs/evidence/v1-acceptance-2026-10-29.md), [V2-testbevis](docs/v2-handoff.md) og [Android-prøver](docs/v2-android-test-handoff.md)
 - [Ubuntu-drift, backup og gjenoppretting](docs/ubuntu-server.md) og [O6-etterkontroll](docs/evidence/o6-kernel-44-20261127.md)

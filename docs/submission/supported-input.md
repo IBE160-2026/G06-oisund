@@ -1,5 +1,7 @@
 # Supported input and interpretation
 
+> **Historisk V1-dokument.** [Gjeldende status og oppstart finnes i prosjektets README](../../README.md). Opplysninger om omfang, tester og åpne punkter gjelder tidspunktene nedenfor.
+
 Use [Testskift-A.pdf](../../Eksempelfiler/Testskift-A.pdf), [B](../../Eksempelfiler/Testskift-B.pdf), [C](../../Eksempelfiler/Testskift-C.pdf), [D](../../Eksempelfiler/Testskift-D.pdf) and [E](../../Eksempelfiler/Testskift-E.pdf). These are completely synthetic documents. Their independent [JSON oracle](../../Eksempelfiler/Fasit-testskift.json) was authored separately from parser output. The reproducible demonstration does not need the older anonymized owner examples.
 
 The bounded adapter in [pdf_import.py](../../backend/app/pdf_import.py) accepts the implemented two-column selectable-text shift layout, including its header, movement rows, places/clocks, known breaks and raw codes. The envelope is at most 10 MiB, 20 pages and 2 MiB extracted subprocess output, with a bounded parser process. This is not OCR and does not promise arbitrary operator layouts, screenshots, encrypted files or arbitrary tables. Invalid/unsupported input produces a visible error and a manual-draft route.

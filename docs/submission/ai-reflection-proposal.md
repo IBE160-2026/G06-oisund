@@ -1,5 +1,7 @@
 # Historical reflection proposal — superseded
 
+> **Historisk V1-dokument.** [Gjeldende status og oppstart finnes i prosjektets README](../../README.md). Beskrivelsene av planlagte utvidelser gjelder V1. Se [beslutninger frem til innlevering](ki-styring-og-beslutninger.md).
+
 > Superseded on 31 October 2026 by the [owner-approved repository reflection](ai-reflection.md). The draft and its pending-review statements below preserve the earlier checkpoint; they do not describe current approval status.
 
 **Editorial scope update, 31 October 2026 — still unreviewed by Jonas:** V1 now includes the integrated Ubuntu setup. Earlier bonus/v1.0.1 exclusions are superseded. Two stale scope sentences below are corrected only for this factual decision; no new personal experience or learning is supplied. Jonas should decide whether/how to discuss server work in his own words. [Decision and server test/owner record](v1-scope-and-operations.md).
