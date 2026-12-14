@@ -8,7 +8,9 @@ import { distanceMetres } from '../src/positionSource';
 const project = process.env.COMPOSE_PROJECT_NAME ?? '';
 const origin = process.env.V2_FIELD_UI ?? 'http://127.0.0.1:21651';
 const privateApi = process.env.V2_FIELD_API ?? 'http://127.0.0.1:21653';
-test.skip(!['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207', 'ibe160-ready-field-1211'].includes(project), 'Requires the disposable field-fixes stack');
+const sensor = project === 'ibe160-sensor-fart' && origin === 'http://127.0.0.1:19741'
+  && privateApi === 'http://127.0.0.1:19743';
+test.skip(!sensor && !['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207', 'ibe160-ready-field-1211'].includes(project), 'Requires the disposable field-fixes stack');
 test.use({baseURL: origin});
 
 for (const mode of ['passenger', 'test trip'] as const) {
@@ -134,6 +136,7 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await expect(sign.locator('.driving-limit-warning')).toHaveCount(0);
     await fix(112);
     await expect(sign.getByText('30 km/t om 290 m', {exact:true})).toBeVisible();
+    if (sensor) console.log('Observert 50 km/t og forvarsel om 30 km/t om 290 m.');
     await fix(130);
     const warning = sign.getByText('30 km/t om 270 m', {exact:true});
     await page.evaluate(async () => {
@@ -186,6 +189,7 @@ if ${mode === 'passenger' ? 'True' : 'False'}:
     await expect(sign.getByLabel('30 km/t', {exact:true})).toBeVisible();
     await expect(sequence).toHaveAttribute('data-phase', /^(moving|located-between)$/);
     expect(arrivalWrites).toBe(0);
+    if (sensor) console.log('Observert 30 km/t på hovedveien, 40 på sideveien og 30 tilbake. Ingen ankomst lagret.');
   });
 }
 

@@ -2,7 +2,8 @@ import { chromium, expect } from '@playwright/test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const address = new URL(process.argv[2] ?? 'http://127.0.0.1:19661');
+const extended = process.argv.includes('--utvidet');
+const address = new URL(process.argv.slice(2).find(arg => arg !== '--utvidet') ?? 'http://127.0.0.1:19661');
 if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') {
   throw new Error('Desktopprøven må kjøres i det lokale arbeidsrommet på 127.0.0.1.');
 }
@@ -25,14 +26,17 @@ try {
     const watchers = new Map();
     let next = 0;
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
-      watchPosition(success) { const id = ++next; watchers.set(id, success); return id; },
+      watchPosition(success, error) { const id = ++next; watchers.set(id, {success, error}); return id; },
       clearWatch(id) { watchers.delete(id); },
     } });
     window.desktopReplay = {
       watchers: () => watchers.size,
+      fail() {
+        for (const watcher of watchers.values()) watcher.error?.({code: 2, message: 'Simulert GPS-bortfall'});
+      },
       fix(latitude, longitude, speed) {
         const coords = {latitude, longitude, accuracy: 5, speed, heading: null};
-        for (const callback of watchers.values()) callback({timestamp: Date.now(), coords});
+        for (const {success} of watchers.values()) success({timestamp: Date.now(), coords});
       },
     };
     document.addEventListener('DOMContentLoaded', () => {
@@ -63,13 +67,38 @@ try {
   }
 
   stage = 'godkjenning';
-  await page.getByRole('button', {name:'Alt stemmer – lagre og fortsett'}).click();
+  const button = name => page.getByRole('button', {name, exact:true});
+  if (extended) {
+    await button('Rett eller legg til opplysninger').click();
+    await page.getByLabel('Vognløp', {exact:true}).fill('EK3-korrigert');
+    await button('Lagre utkast').click();
+    await button('Gjennomgå lagret utkast').click();
+  } else {
+    await button('Alt stemmer – lagre og fortsett').click();
+  }
   const approval = page.getByRole('region', {name:'Gjennomgått versjon'});
   await expect(approval).toContainText('Hamna via sentrum', {timeout:20_000});
   await expect(approval).toContainText('Solligården via sentrum');
   await expect(approval.getByRole('checkbox')).toHaveCount(0);
   await approval.getByRole('button', {name:'Bekreft gjennomgått plan'}).click();
 
+  if (extended) {
+    stage = 'manuelt avvik';
+    await button('Manuelt vedlikeholdte avvik').click();
+    await button('Registrer avvik').click();
+    await page.getByLabel('Tittel', {exact:true}).fill('Prøve ved Solligården');
+    await page.getByLabel('Linjer fra kilden (kommaseparert)').fill('28');
+    await page.getByLabel('Detaljert forklaring').fill('Fiktiv melding fra lokalt prøveskift.');
+    await page.getByLabel('Kildebeskrivelse').fill('Manuell test');
+    await page.getByLabel('Gyldig tildato', {exact:true}).fill('2030-01-11');
+    await button('Lagre avvik').click();
+    const item = page.locator('.notice-list details').filter({hasText:'Prøve ved Solligården'}).first();
+    await expect(item).toBeVisible();
+    if (!await item.evaluate(el => el.open)) await item.locator('summary').click();
+    await expect(item).toContainText('Fiktiv melding');
+    console.log('Manuelt avvik på linje 28 lagret og åpnet.');
+    await button('Tilbake til dagen').click();
+  }
   stage = 'fysisk buss og skiftstart';
   await page.getByRole('textbox', {name:'Fysisk buss', exact:true}).fill('1270');
   await page.getByRole('button', {name:'Lagre fysisk buss', exact:true}).click();
@@ -125,6 +154,47 @@ try {
     await expect(drivePhase).toHaveAttribute('data-phase', 'here');
     await expect(focusedStop).toContainText(names[i]);
     observedStops.push(await focusedStop.innerText());
+  }
+  if (extended) {
+    stage = 'GPS-bortfall og ny posisjon';
+    const id = await drive.getAttribute('data-activity-id');
+    expect(id).toBeTruthy();
+    const here = route[2].coordinates;
+    await page.evaluate(() => window.desktopReplay.fail());
+    await expect(focusedStop).toContainText('Sist registrert', {timeout: 20000});
+    await expect(focusedStop).toContainText(names[2]);
+    console.log('GPS borte. Sist registrert ved Durmålselva.');
+    await wait(3000);
+    const fix = () => sample(here.latitude, here.longitude, 0);
+    for (let i = 0; i < 5; i++) { await fix(); await wait(1050); }
+    await expect(focusedStop).toContainText('Her nå');
+    console.log('GPS tilbake. Her nå ved Durmålselva.');
+    stage = 'nettbrudd';
+    const warning = drive.getByRole('status').filter({hasText:'Ingen forbindelse'});
+    await page.context().setOffline(true);
+    try {
+      await expect(warning).toBeVisible();
+      await expect(focusedStop).toContainText(names[2]);
+      await expect(drive).toHaveAttribute('data-activity-id', id);
+      console.log('Frakoblet. Advarsel synlig på samme tur og stopp.');
+      for (let i = 0; i < 4; i++) { await fix(); await wait(1050); }
+    } finally {
+      await page.context().setOffline(false);
+    }
+    await expect(warning).toHaveCount(0, {timeout: 15000});
+    await expect(drive).toHaveAttribute('data-activity-id', id);
+    await expect(focusedStop).toContainText(names[2]);
+    console.log('Tilkoblet. Samme tur og stopp.');
+    stage = 'skiftavslutning';
+    await button('Til Dagen din').click();
+    await button('Avslutt skift').click();
+    await button('Bekreft avslutning').click();
+    await expect(page.getByRole('region', {name:'Oppsummering av skift'})).toBeVisible();
+    await wait(2200);
+    await button('Til forberedelse og planlisten').click();
+    await page.getByRole('combobox', {name:'Side i arbeidsrommet'}).selectOption('history');
+    await expect(button(/Åpne plan 2030-01-11/).first()).toBeVisible();
+    console.log('Oppsummering vist og skift funnet i Historikk.');
   }
   console.log(JSON.stringify({pdf:pdfName, forventede_treff:expected, faktiske_treff:observedTrips,
     avgang_fra:names[0], forventede_stopp:names, viste_stopp:observedStops}, null, 2));
