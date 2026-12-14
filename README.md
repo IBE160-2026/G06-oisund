@@ -2,7 +2,28 @@
 
 Bussassistenten importerer skiftplaner fra tekst-PDF og lar sjåføren kontrollere, lagre og åpne dem igjen. Etter bekreftet skiftstart viser kjørevisningen pågående aktivitet, holdeplassprogresjon, trafikkavvik for turen og gjeldende fartsgrense med forvarsel der datagrunnlaget støtter det.
 
-**Til faglærer.** Den lokale prøven krever **ingen eksterne API-nøkler**, feltserver eller Cloudflare. Oppstarten lager en lokal databasenøkkel. Du velger selv passord for prøvebrukeren. Bruk anonymiserte eller fiktive filer. Se [krav, storyer og tester](docs/submission/traceability.md), [kjente begrensninger](docs/submission/known-issues.md) og [eksempler på KI-beslutninger](docs/submission/ai-reflection.md). Den personlige refleksjonsrapporten leveres separat i WISEflow.
+## For sensor
+
+**[Åpne prøveguiden med tre tidsvalg](docs/submission/proveguide.md)** · [Skjermbilder fra fysisk Lenovo](docs/submission/lenovo/README.md) · [Resultater for alle tolv krav](docs/submission/traceability.md)
+
+Etter installasjon kan du følge en synlig GPS-demonstrasjon i Edge på omtrent **5 minutter**, gjennomføre et skift selv på **15 minutter** eller prøve avvik, signalbortfall og fartsvarsler på **30 minutter**. Guiden har manuelle steg, automatiserte prøver og valgfrie instruksjoner til en KI-assistent.
+
+Bussassistenten er også i drift på en **privat Ubuntu-server** med tilgangsvern gjennom Cloudflare. Denne brukes til feltprøver i Tromsø. Du kjører din egen installasjon med egne data. Du trenger **ingen eksterne API-nøkler**, tilgang til feltserveren eller Cloudflare. Oppstarten lager en lokal databasenøkkel. Velg eget passord og bruk bare anonymiserte eller fiktive filer.
+
+### Sluttkontroll 14. desember 2026
+
+| Kontroll | Resultat |
+| --- | --- |
+| Akseptansekriterier for godkjent V1 | 12 av 12 bestått |
+| Nettleserprøver med omprøver regnet én gang | 714 av 714 bestått, fordelt på 647 i Edge-regresjonen, 34 for nettbrettets kommunikasjon og 33 for skjerm og måling |
+| Privat og fiktiv backend | Henholdsvis 953 av 953 og 19 av 19 bestått |
+| Posisjon og bevegelse | 68 av 68 bestått |
+| Fysisk Lenovo TB361FU i Chrome | Bestått med simulerte posisjoner og kontrollerte meldinger |
+| Ren klone fra GitHub på Windows | Bestått med eksempeldata, egen konto, omstart, gjenåpning og isolert tilbakestilling av demoen |
+
+Tallene samler nattens kjøringer på flere bygg. Den brede regresjonen gjaldt produktkoden i `678c977`. Feltserveren fikk `feb631a`. Renprøven ble gjentatt på `003ebe7` etter en presisering i [sporbarhetsmatrisen](docs/submission/traceability.md). GPS i ordinær trafikk og oppdatering av en allerede installert nettapp inngikk ikke i nattens prøve.
+
+Se også [kjente begrensninger](docs/submission/known-issues.md) og [eksempler på KI-beslutninger](docs/submission/ai-reflection.md). Den personlige refleksjonsrapporten leveres separat i WISEflow.
 
 ## Kjør lokalt
 
@@ -53,11 +74,9 @@ Konto, PDF og lagring kjører på din egen PC. For synlig kjøreprøve med styrt
 npm --prefix frontend run demo:desktop
 ```
 
-Logg inn i vinduet som åpnes. Prøven laster opp Eksempel 3, kontrollerer to treff, godkjenner, registrerer buss og starter skiftet. Den bekrefter Solligården, simulerer avgangen og følger automatisk progresjonen til Forsvarsmuseet og Durmålselva. Simuleringen er merket i vinduet. Vent omtrent ett minutt fra skiftstart. Terminalen viser de observerte treffene og stoppene. Lukk vinduet og kjør kommandoen på nytt for en ny prøve. Med annen lokal port kan du legge til `-- http://127.0.0.1:19711`.
+Logg inn i vinduet som åpnes. Prøven laster opp Eksempel 3, kontrollerer to treff, godkjenner, registrerer buss og starter skiftet. Den bekrefter Solligården, simulerer avgangen og følger automatisk progresjonen til Forsvarsmuseet og Durmålselva. Simuleringen er merket i vinduet. Vent omtrent ett minutt fra skiftstart. Terminalen viser de observerte treffene og stoppene. Lukk vinduet når du er ferdig. Bruk en ny lokal prøvekonto ved gjentakelse, siden skiftet kan åpnes automatisk igjen. Med annen lokal port kan du legge til `-- http://127.0.0.1:19711`.
 
-**Prompt for Claude Code eller Codex, fra repoets rot**
-
-> Følg «Kjør lokalt» og «Faglærerprøve med Eksempel 3» i README. Last eksempelkatalogen, åpne den synlige desktopprøven og la meg skrive inn det lokale passordet i nettleseren. Rapporter valgt PDF, forventede og faktiske rutetreff, forventede og viste stopp og hvor prøven eventuelt stanset. Rapporter observasjonen før du gjør noen retting.
+Vil du også prøve GPS-bortfall, frakobling og fartsvarsel? [Prøveguiden](docs/submission/proveguide.md) har egne kommandoer og valgfrie KI-instruksjoner. Den bruker egne porter og et eget prosjekt. Velg én oppskrift fra start.
 
 Eksempel 1–8 har 57 passasjerturer. Eksempel 9 viser åtte aktiviteter og null passasjerturer. [Fasit, kilder og plattformbegrensninger](Eksempelfiler/README.md#lokalt-rutegrunnlag-for-faglærer).
 
@@ -136,7 +155,7 @@ docker compose @lokal exec -T private-api sh -ec 'mappe=$(mktemp -d); trap "rm -
 
 Gå til **Dagen din**. Trykk **Åpne vegområde og GPS-fart**, og trykk **Start vegmatching**. Vegmatching dekker Tromsøya, Kvaløya og fastlandet og følger posisjonen over bruene. Nettleseren kan be om posisjonstillatelse. En pakke fra NVDB alene gir veggrunnlag for Tromsøya, Kvaløya og fastlandet, med **Ukjent** fartsgrense der bekreftelse mangler. [Krav til skilt, reguleringer og forvarsel](docs/v2-field-trial.md#oppdatering-og-tilbakeføring).
 
-[Resultater fra README-prøven på Windows 27.11.2026](docs/evidence/v2-readme-windows-20261127.md).
+[Tidligere README-prøve på Windows 27.11.2026](docs/evidence/v2-readme-windows-20261127.md).
 
 ## Versjoner og feltprøver
 

@@ -1,7 +1,7 @@
 #Requires -Version 7.2
 # Kjøres med pwsh -File fra prøveguiden. Bruk bare den isolerte teststakken.
 $ErrorActionPreference = 'Stop'
-$env:COMPOSE_PROJECT_NAME = 'ibe160-sensor-fart'
+$env:COMPOSE_PROJECT_NAME = 'ibe160-sensor-fart-demo'
 $env:V2_FIELD_UI = 'http://127.0.0.1:19741'
 $env:V2_FIELD_API = 'http://127.0.0.1:19743'
 Push-Location (Join-Path $PSScriptRoot '../frontend')

@@ -8,7 +8,7 @@ import { distanceMetres } from '../src/positionSource';
 const project = process.env.COMPOSE_PROJECT_NAME ?? '';
 const origin = process.env.V2_FIELD_UI ?? 'http://127.0.0.1:21651';
 const privateApi = process.env.V2_FIELD_API ?? 'http://127.0.0.1:21653';
-const sensor = project === 'ibe160-sensor-fart' && origin === 'http://127.0.0.1:19741'
+const sensor = project === 'ibe160-sensor-fart-demo' && origin === 'http://127.0.0.1:19741'
   && privateApi === 'http://127.0.0.1:19743';
 test.skip(!sensor && !['ibe160-field-fixes', 'ibe160-feltretting-02', 'ibe160-felt-1203', 'ibe160-field-1207', 'ibe160-ready-field-1211'].includes(project), 'Requires the disposable field-fixes stack');
 test.use({baseURL: origin});

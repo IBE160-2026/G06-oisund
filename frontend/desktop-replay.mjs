@@ -146,6 +146,11 @@ try {
       await wait(1050);
       await sample(a.latitude + (b.latitude-a.latitude)*f, a.longitude + (b.longitude-a.longitude)*f, distance/steps);
       const phase = await drivePhase.getAttribute('data-phase');
+      if (extended && step === 5) {
+        const kmh = Math.round(distance / steps * 3.6);
+        await expect(drive.getByLabel('Egen GPS-fart')).toHaveText('GPS-fart ' + kmh + ' km/t');
+        console.log('Simulert egen fart bekreftet på skjermen:', kmh, 'km/t.');
+      }
       observedPhases.add(phase);
       if (i === 1 && phase === 'moving') firstDeparture = true;
     }
