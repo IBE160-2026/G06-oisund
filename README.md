@@ -25,7 +25,7 @@ Tallene samler nattens kjøringer på flere bygg. Den brede regresjonen gjaldt p
 
 [Fra idé til innlevering](#fra-idé-til-innlevering) · [Sju beslutninger med KI](docs/submission/ki-styring-og-beslutninger.md) · [Testarkiv](docs/evidence/README.md) · [Kjente begrensninger](docs/submission/known-issues.md)
 
-Den personlige refleksjonsrapporten leveres separat i WISEflow.
+I [Jonas’ refleksjon om V2](docs/submission/refleksjon-v2.md) beskriver han hva han oppdaget på jobb, og hvilke deler av appen han har mest nytte av. Den personlige refleksjonsrapporten leveres separat i WISEflow.
 
 ## Kjør lokalt
 
