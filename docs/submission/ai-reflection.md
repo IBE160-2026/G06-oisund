@@ -1,5 +1,7 @@
 # Human and AI process reflection
 
+> **Historisk V1-dokument.** [Gjeldende status og oppstart finnes i prosjektets README](../../README.md). Beskrivelsene av planlagte utvidelser gjelder V1. Se [beslutninger frem til innlevering](ki-styring-og-beslutninger.md).
+
 *Prepared with AI assistance from Jonas’s account of his decisions and experiences, and reviewed and approved by Jonas. This document supports the repository’s process documentation; the separate Norwegian course reflection report has its own structure and requirements.*
 
 ## Responsibilities and working method

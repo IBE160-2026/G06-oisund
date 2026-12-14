@@ -1,5 +1,7 @@
 # V1 freeze and remaining course delivery
 
+> **Historisk V1-dokument.** [Gjeldende status og oppstart finnes i prosjektets README](../../README.md). Opplysninger om omfang, tester og åpne punkter gjelder tidspunktene nedenfor.
+
 **O6 server status on 27 November 2026.** On 27 November, the server booted Ubuntu 7.0.0-44.44. After Jonas upgraded the pending APT packages, the 12:16 CET check found the queue empty, app and PostgreSQL healthy, and the local tunnel readiness check passing. Jonas verified route lookup on mobile. Release `d4153832fae7d8ad69cd0fda7307ccaece650e21` was active. The last verified automatic backup finished at 03:20 CET before the reboot. The [44.44 source review and server checks](../evidence/o6-kernel-44-20261127.md) retain 51 fixed, one unaffected, and four open kernel findings. O3/O5 are complete within scope and O4 remains administratively closed. Aggregate O6, the temporary bounded risk disposition, and the deferred firmware work retain their documented status. The 20 November util-linux source review is complete. The newer initramfs generated during package maintenance was checked by metadata.
 
 The [v1.0.1 maintenance record](../evidence/v1.0.1-maintenance-20261104.md) consolidates the completed O3–O6 work and separates the release commit from the running server version. The V1 package record below describes its original verification checkpoint.

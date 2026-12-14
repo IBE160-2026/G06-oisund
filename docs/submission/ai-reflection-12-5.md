@@ -1,5 +1,7 @@
 # Human and AI process reflection
 
+> **Historisk V1-dokument.** [Gjeldende status og oppstart finnes i prosjektets README](../../README.md). Beskrivelsene av planlagte utvidelser gjelder V1. Se [beslutninger frem til innlevering](ki-styring-og-beslutninger.md).
+
 Historical 12.5 reflection. Its original process account below is preserved; the later [approved repository reflection](ai-reflection.md) is now current. The [earlier proposal](ai-reflection-proposal.md) remains historical, not a pending approval item.
 
 Jonas supplied the practical use case, source interpretation, scope decisions and acceptance decisions. AI assisted with requirements/specification, architecture, implementation, synthetic test tooling, documentation and review. The [development log](../development-log.md), per-user [session records](../../.logs/jonas-oisund/) and story evidence preserve the sequence and authority. This reflection reports that record; it does not estimate prompt counts, hours saved or percentages of authorship that were not measured.
